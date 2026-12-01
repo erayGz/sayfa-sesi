@@ -1,45 +1,52 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111019">
-  <meta name="description" content="Okuduğun sayfaya eşlik eden editler ve çalma listeleri.">
-  <title>Sayfa Sesi — Okuyucu</title>
+  <meta name="theme-color" content="#15131b">
+  <meta name="description" content="A PDF reader with page-linked playlists and local AI.">
+  <title>Sayfa Sesi — Reader</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="styles.css">
-  <script type="module" src="reader.js"></script>
-  <script type="module" src="library.js"></script>
+  <link rel="stylesheet" href="/styles.css?v=2">
+  <script type="module" src="/reader.js?v=2"></script>
+  <script type="module" src="/library.js?v=2"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="header-inner">
       <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Sayfa<span>Sesi</span></div>
-      <div class="header-actions"><div class="mode-switch" id="demo-mode-switch" role="group" aria-label="Okuma modu">
+      <div class="header-actions"><div class="mode-switch" id="demo-mode-switch" role="group" aria-label="Reading mode">
         <button type="button" data-mode="manga" aria-pressed="true">Manga</button>
-        <button type="button" data-mode="novel" aria-pressed="false">Roman</button>
+        <button type="button" data-mode="novel" aria-pressed="false">Novel</button>
       </div>
-      <button type="button" class="new-list" id="open-library">Kitaplığım</button>
+      <a href="/kitapligim" class="new-list" id="open-library"><span class="book-icon" aria-hidden="true"></span>My Library</a>
+      <button type="button" class="new-list" id="room-invite-open" hidden>Room invitation</button>
       </div>
     </div>
   </header>
 
   <main class="workspace" id="demo-workspace">
     <header class="book-header">
-      <p class="book-meta" id="book-meta">Örnek manga <span>Bölüm 1</span></p>
-      <h1 id="book-title">Geceye Kalan</h1>
+      <p class="book-meta" id="book-meta">Sample manga <span>Chapter 1</span></p>
+      <h1 id="book-title">Left to the Night</h1>
     </header>
 
     <div class="reader-layout">
-      <section class="reader" aria-label="Kitap okuyucu">
+      <section class="reader" aria-label="Book reader">
         <div class="reader-bar">
-          <span class="chapter"><span class="book-icon" aria-hidden="true"></span><span id="chapter-title">Şehir Uyandı</span></span>
-          <span id="page-status" class="page-status" aria-live="polite">Sayfa 1 / 3</span>
+          <span class="chapter"><span class="book-icon" aria-hidden="true"></span><span id="chapter-title">The City Awoke</span></span>
+          <span id="page-status" class="page-status" aria-live="polite">Page 1 / 3</span>
+        </div>
+
+        <div class="demo-navigation page-nav">
+          <button id="previous-page" class="page-button" type="button" disabled><span aria-hidden="true">‹</span> Previous</button>
+          <div class="page-dots" id="page-dots" role="group" aria-label="Go to page"></div>
+          <button id="next-page" class="page-button next-page" type="button">Next <span aria-hidden="true">›</span></button>
         </div>
 
         <div class="stage" id="reader-stage" data-mode="manga">
           <figure class="manga-page" id="manga-page" data-page="1">
-            <img src="assets/geceye-kalan.png" width="1122" height="1402" alt="Yağmur altındaki şehri ve çatıdaki kuryeyi gösteren siyah beyaz manga sayfası.">
+            <img src="/assets/geceye-kalan.png" width="1122" height="1402" alt="A black-and-white manga page showing a rainy city and a rooftop courier.">
           </figure>
           <article class="novel-page" id="novel-page" hidden>
             <h2 id="novel-heading"></h2>
@@ -48,12 +55,7 @@
         </div>
 
         <div class="reader-footer">
-          <div class="page-nav">
-            <button id="previous-page" class="page-button" type="button" disabled><span aria-hidden="true">‹</span> Önceki</button>
-            <div class="page-dots" id="page-dots" role="group" aria-label="Sayfaya git"></div>
-            <button id="next-page" class="page-button next-page" type="button">Sonraki <span aria-hidden="true">›</span></button>
-          </div>
-          <progress id="reading-progress" max="3" value="1" aria-label="Okuma ilerlemesi"></progress>
+          <progress id="reading-progress" max="3" value="1" aria-label="Reading progress"></progress>
         </div>
       </section>
 
@@ -61,44 +63,44 @@
         <header class="sound-header">
           <span class="sound-icon" aria-hidden="true">♫</span>
           <div>
-            <h2 id="sound-heading">Okuma müziği</h2>
-            <p id="sound-description">Editler sahnesi geldiğinde çalar.</p>
+            <h2 id="sound-heading">Reading music</h2>
+            <p id="sound-description">Tracks play when you reach their scenes.</p>
           </div>
         </header>
 
         <div class="sound-controls">
-          <div class="sound-state"><span class="state-dot" aria-hidden="true"></span><span id="sound-status" role="status">Ses kapalı</span></div>
-          <button type="button" id="toggle-sound" class="switch" role="switch" aria-label="Okuma müziği" aria-checked="false"><span></span></button>
+          <div class="sound-state"><span class="state-dot" aria-hidden="true"></span><span id="sound-status" role="status">Sound off</span></div>
+          <button type="button" id="toggle-sound" class="switch" role="switch" aria-label="Reading music" aria-checked="false"><span></span></button>
         </div>
 
         <div class="track-disclosure" id="track-disclosure" hidden>
-          <button type="button" id="track-button" aria-expanded="false" aria-controls="track-details">Ne çalıyor?</button>
+          <button type="button" id="track-button" aria-expanded="false" aria-controls="track-details">Now playing</button>
           <p id="track-details" hidden><strong id="track-title"></strong><span id="track-credit"></span></p>
         </div>
 
-        <div class="playlist-tabs" role="tablist" aria-label="Liste kaynağı">
-          <button type="button" role="tab" id="recommended-tab" aria-selected="true" aria-controls="playlist-panel" data-tab="recommended">Önerilenler</button>
-          <button type="button" role="tab" id="community-tab" aria-selected="false" aria-controls="playlist-panel" tabindex="-1" data-tab="community">Topluluk</button>
+        <div class="playlist-tabs" role="tablist" aria-label="Playlist source">
+          <button type="button" role="tab" id="recommended-tab" aria-selected="true" aria-controls="playlist-panel" data-tab="recommended">Recommended</button>
+          <button type="button" role="tab" id="community-tab" aria-selected="false" aria-controls="playlist-panel" tabindex="-1" data-tab="community">Community</button>
         </div>
         <div id="playlist-panel" role="tabpanel" aria-labelledby="recommended-tab" tabindex="0">
-          <div class="playlists" id="playlists" role="group" aria-label="Çalma listeleri"></div>
+          <div class="playlists" id="playlists" role="group" aria-label="Playlists"></div>
         </div>
 
         <p id="playlist-status" class="sr-only" role="status"></p>
 
-        <section class="personal-playlists" id="personal-playlists" aria-label="Listelerim" hidden>
-          <button type="button" class="new-list" id="new-list" aria-expanded="false" aria-controls="playlist-form">＋ Liste oluştur</button>
+        <section class="personal-playlists" id="personal-playlists" aria-label="My playlists" hidden>
+          <button type="button" class="new-list" id="new-list" aria-expanded="false" aria-controls="playlist-form">＋ Create a playlist</button>
           <form id="playlist-form" hidden>
-            <label for="playlist-name">Liste adı</label>
+            <label for="playlist-name">Playlist name</label>
             <input id="playlist-name" name="playlist-name" maxlength="45" required>
             <fieldset>
-              <legend>Demo parçaları</legend>
-              <label><input type="checkbox" name="track" value="piano" checked> İlk Işık</label>
-              <label><input type="checkbox" name="track" value="strings" checked> Uzak Kıyı</label>
+              <legend>Sample tracks</legend>
+              <label><input type="checkbox" name="track" value="piano" checked> First Light</label>
+              <label><input type="checkbox" name="track" value="strings" checked> Distant Shore</label>
             </fieldset>
-            <button type="submit" class="save-list">Listeyi kaydet</button>
+            <button type="submit" class="save-list">Save playlist</button>
           </form>
-          <div class="playlists my-lists" id="my-lists" role="group" aria-label="Kişisel çalma listeleri" hidden></div>
+          <div class="playlists my-lists" id="my-lists" role="group" aria-label="Personal playlists" hidden></div>
         </section>
       </aside>
     </div>
@@ -106,189 +108,258 @@
 
   <main class="workspace" id="book-workspace" hidden>
     <header class="book-header">
-      <p class="book-meta"><button type="button" class="text-button" id="back-demo">Örnek okuyucu</button><span id="uploaded-kind"></span></p>
+      <p class="book-meta"><button type="button" class="text-button" id="back-demo">Sample reader</button><span id="uploaded-kind"></span></p>
       <h1 id="uploaded-title" tabindex="-1"></h1>
     </header>
     <div class="reader-layout">
-      <section class="reader pdf-reader" id="pdf-reader" data-fit="page" data-theme="light" aria-label="PDF okuyucu">
+      <section class="reader pdf-reader" id="pdf-reader" data-fit="page" data-theme="light" aria-label="PDF reader">
         <div class="pdf-toolbar">
           <div class="page-nav">
-            <button id="uploaded-previous" class="page-button" type="button">Önceki</button>
+            <button id="uploaded-previous" class="page-button" type="button">Previous</button>
             <form id="page-jump" class="page-jump" novalidate>
-              <input id="page-number" type="number" min="1" step="1" inputmode="numeric" required aria-label="Bulunulan sayfa">
+              <input id="page-number" type="number" min="1" step="1" inputmode="numeric" required aria-label="Current page">
               <span id="page-total" aria-hidden="true"></span>
-              <button type="submit" class="page-button">Git</button>
+              <button type="submit" class="page-button">Go</button>
             </form>
-            <button id="uploaded-next" class="page-button next-page" type="button">Sonraki</button>
+            <button id="uploaded-next" class="page-button next-page" type="button">Next</button>
           </div>
           <div class="pdf-tools">
-            <select id="pdf-fit" aria-label="Sayfa boyutu">
-              <option value="page">Sayfaya sığdır</option>
-              <option value="width">Genişliğe sığdır</option>
-              <option value="zoom">Yakınlaştır %150</option>
+            <select id="pdf-fit" aria-label="Page size">
+              <option value="page">Fit page</option>
+              <option value="width">Fit width</option>
+              <option value="zoom">Zoom 150%</option>
             </select>
-            <select id="pdf-theme" aria-label="Okuma teması">
-              <option value="light">Açık</option>
-              <option value="warm">Gece ışığı</option>
-              <option value="dark">Koyu</option>
+            <select id="pdf-theme" aria-label="Reading theme">
+              <option value="light">Light</option>
+              <option value="warm">Warm</option>
+              <option value="dark">Dark</option>
             </select>
-            <button type="button" class="page-button" id="page-note-open">Not</button>
-            <button type="button" class="page-button" id="pdf-fullscreen" aria-pressed="false">Tam ekran</button>
+            <button type="button" class="page-button" id="page-note-open">Note</button>
+            <button type="button" class="page-button" id="book-question-open"><span class="question-icon" aria-hidden="true">✦</span> Ask My Book</button>
+            <button type="button" class="page-button" id="room-open">Reading room</button>
+            <button type="button" class="page-button" id="pdf-fullscreen" aria-pressed="false">Full screen</button>
           </div>
-          <progress id="uploaded-progress" aria-label="Okuma ilerlemesi"></progress>
+          <div class="room-bar" id="room-bar" hidden>
+            <p id="room-status" role="status"></p>
+            <button type="button" id="room-follow" class="text-button" hidden>Pause following</button>
+          </div>
+          <progress id="uploaded-progress" aria-label="Reading progress"></progress>
           <p class="sr-only" id="uploaded-page-status" aria-live="polite"></p>
           <p class="pdf-feedback" id="pdf-feedback" role="status" hidden></p>
-          <div class="scene-links" id="scene-links" aria-label="Bu sayfanın YouTube bağlantıları" hidden></div>
+          <div class="scene-links" id="scene-links" aria-label="YouTube links on this page" hidden></div>
         </div>
-        <div class="stage pdf-stage" id="pdf-stage" tabindex="0" aria-label="PDF sayfası">
+        <div class="stage pdf-stage" id="pdf-stage" tabindex="0" aria-label="PDF page">
           <p id="pdf-message" role="status"></p>
           <div class="pdf-sheet">
-            <canvas id="pdf-canvas" aria-label="PDF sayfası" hidden></canvas>
+            <canvas id="pdf-canvas" aria-label="PDF page" hidden></canvas>
           </div>
         </div>
-        <a class="pdf-link pdf-external" id="original-pdf" target="_blank" rel="noopener">PDF’yi ayrı aç</a>
+        <a class="pdf-link pdf-external" id="original-pdf" target="_blank" rel="noopener">Open PDF in a new tab</a>
         <dialog id="page-note" class="library-dialog" aria-labelledby="page-note-heading">
           <div class="dialog-heading">
             <h2 id="page-note-heading"></h2>
-            <button type="button" class="page-button" id="page-note-close">Kapat</button>
+            <button type="button" class="page-button" id="page-note-close">Close</button>
           </div>
           <form id="page-note-form" class="library-form">
-            <label>Özel notun <textarea name="text" rows="6" maxlength="4000"></textarea></label>
-            <button class="save-list" type="submit">Notu kaydet</button>
+            <label>Private note <textarea name="text" rows="6" maxlength="4000"></textarea></label>
+            <button class="save-list" type="submit">Save note</button>
           </form>
           <p class="library-status" id="note-feedback" role="status"></p>
+        </dialog>
+        <dialog id="book-question" class="library-dialog book-question" aria-labelledby="book-question-heading">
+          <div class="dialog-heading">
+            <h2 id="book-question-heading">Ask My Book</h2>
+            <form method="dialog"><button type="submit" class="page-button">Close</button></form>
+          </div>
+          <form id="book-question-form" class="library-form">
+            <div class="range-fields">
+              <label>First page <input name="start" type="number" min="1" required></label>
+              <label>Last page <input name="end" type="number" min="1" required></label>
+            </div>
+            <label>Your question <textarea name="question" rows="3" minlength="3" maxlength="300" required
+              placeholder="e.g. How does a stack work?"></textarea></label>
+            <p class="analysis-help">Local AI answers from up to 8 selected pages. Open a citation to jump to its source.</p>
+            <button class="save-list" type="submit">Get answer</button>
+          </form>
+          <p id="book-question-feedback" class="library-status" role="status"></p>
+          <section id="book-question-result" class="book-question-result" aria-label="Answer with sources" hidden></section>
         </dialog>
       </section>
       <aside class="sound-panel" aria-labelledby="uploaded-sound-title">
         <header class="sound-header">
           <span class="sound-icon" aria-hidden="true">♫</span>
-          <div><h2 id="uploaded-sound-title">Okuma müziği</h2><p>Sayfaya özel parçalar ve atmosfer listeleri</p></div>
+          <div><h2 id="uploaded-sound-title">Reading music</h2><p>Page-linked tracks and mood playlists</p></div>
         </header>
         <section id="youtube-player-panel" class="youtube-player" aria-labelledby="youtube-player-title" hidden>
           <div class="youtube-player-header">
-            <h3 id="youtube-player-title" tabindex="-1">YouTube videosu</h3>
-            <button class="text-button" id="youtube-player-close" type="button">Kapat</button>
+            <h3 id="youtube-player-title" tabindex="-1">YouTube video</h3>
+            <button class="text-button" id="youtube-player-close" type="button">Close</button>
           </div>
           <div id="youtube-player-frame"></div>
-          <p>Videoda oynat düğmesine bas. Sesi YouTube oynatıcısından ayarlayabilirsin.</p>
-          <a id="youtube-player-external" class="pdf-link" target="_blank" rel="noopener">YouTube’da aç</a>
+          <p>Use the YouTube player to start playback and adjust the volume.</p>
+          <a id="youtube-player-external" class="pdf-link" target="_blank" rel="noopener">Open on YouTube</a>
         </section>
         <div class="sound-controls reader-sound-controls">
           <div class="sound-transport">
-            <button type="button" id="uploaded-sound" class="page-button">Oynat</button>
-            <button type="button" id="uploaded-stop" class="page-button" disabled>Durdur</button>
+            <button type="button" id="uploaded-sound" class="page-button">Play</button>
+            <button type="button" id="uploaded-stop" class="page-button" disabled>Stop</button>
           </div>
-          <label for="uploaded-volume">Ses seviyesi</label>
+          <label for="uploaded-volume">Volume</label>
           <input id="uploaded-volume" type="range" min="0" max="100" value="55">
-          <output id="uploaded-volume-value" for="uploaded-volume">%55</output>
-          <span id="uploaded-sound-status" role="status">Durduruldu</span>
+          <output id="uploaded-volume-value" for="uploaded-volume">55%</output>
+          <span id="uploaded-sound-status" role="status">Stopped</span>
         </div>
         <details class="track-disclosure" id="uploaded-track" hidden>
-          <summary id="uploaded-track-label">Ne çalıyor?</summary>
+          <summary id="uploaded-track-label">Now playing</summary>
           <strong id="uploaded-track-title"></strong>
           <p id="uploaded-track-credit"></p>
           <p id="uploaded-track-reason"></p>
-          <a id="uploaded-track-source" target="_blank" rel="noopener">Kayıt kaynağı</a>
+          <a id="uploaded-track-source" target="_blank" rel="noopener">Recording source</a>
           <a id="uploaded-track-license" target="_blank" rel="noopener"></a>
         </details>
-        <div class="playlist-tabs" role="group" aria-label="Liste kaynağı">
-          <button id="book-recommended" type="button" aria-pressed="true">Önerilenler</button>
-          <button id="book-community" type="button" aria-pressed="false">Topluluk</button>
+        <div class="playlist-tabs" role="group" aria-label="Playlist source">
+          <button id="book-recommended" type="button" aria-pressed="true">Recommended</button>
+          <button id="book-community" type="button" aria-pressed="false">Community</button>
         </div>
         <div class="playlists" id="saved-playlists"></div>
         <p class="library-status" id="playlist-feedback" role="status"></p>
 
         <details class="library-details" id="create-book-playlist">
-          <summary>Liste oluştur</summary>
+          <summary>Create a playlist</summary>
           <form class="library-form" id="book-playlist-form">
-            <label>Liste adı <input name="name" maxlength="70" required></label>
+            <label>Playlist name <input name="name" maxlength="70" required></label>
+            <label class="cover-field">Cover image <input name="cover" type="file" accept="image/jpeg,image/png,image/webp"></label>
+            <img class="cover-preview" data-cover-preview alt="Cover preview" hidden>
             <div id="cue-rows" data-cue-rows></div>
             <div class="draft-actions">
-              <button class="page-button" id="new-cue" type="button">Parça ekle</button>
-              <button class="page-button" id="new-youtube-cue" type="button">YouTube linki ekle</button>
+              <button class="page-button" id="new-cue" type="button">Add track</button>
+              <button class="page-button" id="new-youtube-cue" type="button">Add YouTube link</button>
             </div>
-            <button class="save-list" type="submit">Listeyi kaydet</button>
+            <button class="save-list" type="submit">Save playlist</button>
           </form>
           <p id="draft-feedback" class="library-status" role="status"></p>
         </details>
         <details class="library-details" id="book-analysis">
-          <summary>Atmosfer ve bölüm özeti</summary>
+          <summary>Mood and chapter summary</summary>
           <form class="library-form" id="analysis-form">
-            <p class="analysis-help">Bir seferde en fazla 8 sayfa. Önerileri inceleyip istediklerini listene ekleyebilirsin.</p>
+            <p class="analysis-help">Select up to 8 pages. Quick analysis gives you a summary and track suggestions. Local AI details take longer.</p>
             <div class="range-fields">
-              <label>İlk sayfa <input type="number" min="1" name="start" required></label>
-              <label>Son sayfa <input type="number" min="1" name="end" required></label>
+              <label>First page <input type="number" min="1" name="start" required></label>
+              <label>Last page <input type="number" min="1" name="end" required></label>
             </div>
-            <label>İstediğin atmosfer <input name="style" maxlength="120" placeholder="Örn. yağmurlu, gotik veya sakin"></label>
-            <button class="save-list" type="submit">Bölümü analiz et</button>
+            <label>Preferred mood <input name="style" maxlength="120" placeholder="e.g. rainy, gothic, or calm"></label>
+            <button class="save-list" id="analysis-quick" type="submit">Quick analysis</button>
+            <button class="page-button" id="analysis-deep" type="submit">Expand with AI</button>
           </form>
           <p class="library-status" id="analysis-feedback" role="status"></p>
-          <button type="button" class="page-button" id="analysis-review-open" hidden>Son analizi aç</button>
+          <button type="button" class="page-button" id="analysis-review-open" hidden>Open last analysis</button>
         </details>
       </aside>
     </div>
   </main>
 
+  <dialog id="reading-room" class="library-dialog" aria-labelledby="reading-room-title">
+    <header class="dialog-heading">
+      <h2 id="reading-room-title">Read together</h2>
+      <form method="dialog"><button type="submit" class="page-button">Close</button></form>
+    </header>
+    <p id="room-description"></p>
+    <div id="room-share" class="room-share" hidden>
+      <label for="room-link">Invite link</label>
+      <div>
+        <input id="room-link" type="url" readonly>
+        <button type="button" id="room-copy" class="page-button">Copy</button>
+      </div>
+    </div>
+    <div class="room-actions">
+      <button type="button" id="room-create" class="page-button next-page" hidden>Start room</button>
+      <button type="button" id="room-join" class="page-button next-page" hidden>Join room</button>
+      <button type="button" id="room-library" class="page-button" hidden>Open my library</button>
+      <button type="button" id="room-leave" class="page-button" hidden>Leave room</button>
+    </div>
+    <p id="room-feedback" class="library-status" role="status"></p>
+  </dialog>
+
   <dialog id="playlist-edit" class="library-dialog playlist-edit" aria-labelledby="playlist-edit-heading">
     <header class="dialog-heading">
-      <h2 id="playlist-edit-heading">Listeyi düzenle</h2>
-      <form method="dialog"><button type="submit" class="page-button">Kapat</button></form>
+      <h2 id="playlist-edit-heading">Edit playlist</h2>
+      <form method="dialog"><button type="submit" class="page-button">Close</button></form>
     </header>
     <form class="library-form" id="playlist-edit-form">
-      <label>Liste adı <input name="name" maxlength="70" required></label>
+      <label>Playlist name <input name="name" maxlength="70" required></label>
+      <label class="cover-field">Cover image <input name="cover" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <img class="cover-preview" data-cover-preview alt="Cover preview" hidden>
+      <label class="remove-cover" id="edit-remove-cover" hidden><input name="removeCover" type="checkbox"> Remove current cover</label>
       <div data-cue-rows></div>
       <div class="draft-actions">
-        <button type="button" class="page-button" id="edit-new-cue">Parça ekle</button>
-        <button type="button" class="page-button" id="edit-new-youtube">YouTube linki ekle</button>
+        <button type="button" class="page-button" id="edit-new-cue">Add track</button>
+        <button type="button" class="page-button" id="edit-new-youtube">Add YouTube link</button>
       </div>
-      <button class="save-list" type="submit">Değişiklikleri kaydet</button>
+      <button class="save-list" type="submit">Save changes</button>
     </form>
     <p id="playlist-edit-feedback" class="library-status" role="status"></p>
   </dialog>
 
   <dialog id="analysis-review" class="library-dialog analysis-review" aria-labelledby="analysis-heading">
     <header class="dialog-heading">
-      <h2 id="analysis-heading">Bölüm analizi</h2>
-      <form method="dialog"><button type="submit" class="page-button">Kapat</button></form>
+      <h2 id="analysis-heading">Chapter analysis</h2>
+      <form method="dialog"><button type="submit" class="page-button">Close</button></form>
     </header>
+    <p id="analysis-review-status" class="library-status" role="status"></p>
     <div id="analysis-result"></div>
     <footer class="analysis-footer">
       <p class="library-status" id="analysis-draft-status" role="status"></p>
-      <button type="button" class="save-list" id="analysis-draft-link" hidden>Taslağı aç</button>
+      <button type="button" class="save-list" id="analysis-draft-link" hidden>Open draft</button>
     </footer>
   </dialog>
 
-  <dialog id="library-dialog" class="library-dialog" aria-labelledby="library-heading">
-    <div class="dialog-heading">
-      <h2 id="library-heading">Kitaplığım</h2>
-      <form method="dialog"><button type="submit" class="page-button">Kapat</button></form>
-    </div>
-    <div id="login-section">
-      <p>Kitaplarını ve listelerini kaydetmek için giriş yap.</p>
+  <main class="workspace library-page" id="library-page" aria-labelledby="library-heading" hidden>
+    <header class="book-header library-page-header">
+      <h1 id="library-heading" tabindex="-1">My Library</h1>
+      <a href="/" class="page-button back-to-reader" id="library-back">‹ Back to reader</a>
+    </header>
+    <div id="login-section" class="library-box" hidden>
+      <p>Sign in to save your books and playlists.</p>
       <form id="account-form" class="library-form">
-        <label id="account-name-field" hidden>Görünen ad <input name="name" maxlength="60" autocomplete="nickname"></label>
-        <label>E-posta <input type="email" name="email" maxlength="254" autocomplete="username" required></label>
-        <label>Şifre <input type="password" name="password" maxlength="128" autocomplete="current-password" required></label>
-        <button class="save-list" id="account-submit" type="submit">Giriş yap</button>
-        <button class="text-button" id="change-account-mode" type="button">Hesap oluştur</button>
+        <label id="account-name-field" hidden>Display name <input name="name" maxlength="60" autocomplete="nickname"></label>
+        <label>Email <input type="email" name="email" maxlength="254" autocomplete="username" required></label>
+        <label>Password <input type="password" name="password" maxlength="128" autocomplete="current-password" required></label>
+        <button class="save-list" id="account-submit" type="submit">Sign in</button>
+        <button class="text-button" id="change-account-mode" type="button">Create account</button>
       </form>
     </div>
     <div id="shelf-section" hidden>
-      <div class="shelf-header"><strong id="account-display"></strong><button class="text-button" type="button" id="log-out">Çıkış yap</button></div>
-      <div class="playlist-tabs shelf-tabs" role="group" aria-label="Kitaplık görünümü">
-        <button type="button" id="shelf-books" aria-pressed="true">Kitaplar</button>
-        <button type="button" id="shelf-trash" aria-pressed="false">Çöp kutusu</button>
+      <div class="shelf-header"><strong id="account-display"></strong><button class="text-button" type="button" id="log-out">Sign out</button></div>
+      <section id="recent-book" class="resume-book" aria-labelledby="resume-title" hidden>
+        <div>
+          <h2 id="resume-title">Continue reading</h2>
+          <p id="resume-name"></p>
+          <p id="resume-position" class="resume-position"></p>
+          <progress id="resume-progress" aria-label="Reading position in your last book"></progress>
+        </div>
+        <button id="resume-open" class="page-button next-page" type="button">Resume reading</button>
+      </section>
+      <div class="library-columns">
+        <section class="library-box" aria-label="Book collection">
+          <div class="playlist-tabs shelf-tabs" role="group" aria-label="Library view">
+            <button type="button" id="shelf-books" aria-pressed="true">Books</button>
+            <button type="button" id="shelf-trash" aria-pressed="false">Trash</button>
+          </div>
+          <ul id="book-shelf" class="book-shelf"></ul>
+        </section>
+        <section class="library-box upload-panel" id="upload-panel" aria-labelledby="upload-heading">
+          <h2 id="upload-heading">Add PDF</h2>
+          <form class="library-form upload-form" id="upload-book">
+            <label>Book title <input name="title" maxlength="120" required></label>
+            <label>Type <select name="kind"><option value="novel">Novel</option><option value="manga">Manga</option><option value="technical">Technical book</option></select></label>
+            <label>PDF file <input type="file" name="pdf" accept="application/pdf,.pdf" required></label>
+            <button class="save-list" type="submit">Add PDF to library</button>
+          </form>
+        </section>
       </div>
-      <ul id="book-shelf" class="book-shelf"></ul>
-      <form class="library-form upload-form" id="upload-book">
-        <label>Kitap adı <input name="title" maxlength="120" required></label>
-        <label>Tür <select name="kind"><option value="novel">Roman</option><option value="manga">Manga</option><option value="technical">Teknik kitap</option></select></label>
-        <label>PDF dosyası <input type="file" name="pdf" accept="application/pdf,.pdf" required></label>
-        <button class="save-list" type="submit">PDF’yi kitaplığa ekle</button>
-      </form>
     </div>
     <p class="library-status" id="library-status" role="status"></p>
-  </dialog>
+  </main>
 
   <template id="playlist-template">
     <button class="playlist" type="button" aria-pressed="false">

@@ -1,8 +1,8 @@
 export const tracks = {
-  rain: { title: "Islak Neon", tempo: 106, instrument: "triangle", notes: [57, 60, 64, 60, 55, 59, 62, 59, 53, 57, 60, 57, 52, 55, 59, 55] },
-  roof: { title: "Çatıda Yankı", tempo: 116, instrument: "triangle", notes: [52, 52, 59, 64, 52, 55, 59, 62, 50, 50, 57, 62, 50, 53, 57, 60] },
-  piano: { title: "İlk Işık", tempo: 87, instrument: "sine", notes: [60, 64, 67, 72, 64, 67, 71, 76, 57, 60, 64, 69, 55, 59, 62, 67] },
-  strings: { title: "Uzak Kıyı", tempo: 78, instrument: "strings", notes: [57, 64, 60, 67, 55, 62, 59, 65, 53, 60, 57, 64, 52, 59, 55, 62] }
+  rain: { title: "Wet Neon", tempo: 106, instrument: "triangle", notes: [57, 60, 64, 60, 55, 59, 62, 59, 53, 57, 60, 57, 52, 55, 59, 55] },
+  roof: { title: "Rooftop Echo", tempo: 116, instrument: "triangle", notes: [52, 52, 59, 64, 52, 55, 59, 62, 50, 50, 57, 62, 50, 53, 57, 60] },
+  piano: { title: "First Light", tempo: 87, instrument: "sine", notes: [60, 64, 67, 72, 64, 67, 71, 76, 57, 60, 64, 69, 55, 59, 62, 67] },
+  strings: { title: "Distant Shore", tempo: 78, instrument: "strings", notes: [57, 64, 60, 67, 55, 62, 59, 65, 53, 60, 57, 64, 52, 59, 55, 62] }
 };
 
 export function createPlayer() {

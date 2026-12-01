@@ -51,7 +51,10 @@ sealed class BookStore
         using var migration = connection.BeginTransaction();
         EnsureColumn(connection, migration, "books", "last_page", "INTEGER NOT NULL DEFAULT 1");
         EnsureColumn(connection, migration, "books", "trashed", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(connection, migration, "books", "opened_order", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn(connection, migration, "playlists", "deleted", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(connection, migration, "playlists", "cover", "BLOB");
+        EnsureColumn(connection, migration, "playlists", "cover_version", "INTEGER NOT NULL DEFAULT 0");
         migration.Commit();
     }
 
@@ -109,7 +112,9 @@ sealed class BookStore
         using var connection = Open();
         using var command = Command(connection, """
             SELECT id, title, kind, json_array_length(pages), active_playlist, last_page, trashed FROM books
-            WHERE owner = $owner AND trashed = $trash ORDER BY id DESC
+            WHERE owner = $owner AND trashed = $trash
+            ORDER BY CASE WHEN $trash = 0 THEN opened_order END DESC,
+                CASE WHEN $trash = 0 THEN last_page > 1 END DESC, id DESC
             """, ("$owner", owner), ("$trash", trash));
         using var rows = command.ExecuteReader();
         var books = new List<BookEntry>();
@@ -126,6 +131,28 @@ sealed class BookStore
             """, ("$id", id), ("$owner", owner));
         using var rows = command.ExecuteReader();
         return rows.Read() ? ReadBook(rows) : null;
+    }
+
+    public RoomBook? GetRoomBook(long owner, long id)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            SELECT id, fingerprint, json_array_length(pages) FROM books
+            WHERE id = $id AND owner = $owner AND trashed = 0
+            """, ("$id", id), ("$owner", owner));
+        using var row = command.ExecuteReader();
+        return row.Read() ? new(row.GetInt64(0), row.GetString(1), row.GetInt32(2)) : null;
+    }
+
+    public BookEntry? FindByFingerprint(long owner, string fingerprint)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            SELECT id, title, kind, json_array_length(pages), active_playlist, last_page, trashed FROM books
+            WHERE owner = $owner AND fingerprint = $fingerprint AND trashed = 0
+            """, ("$owner", owner), ("$fingerprint", fingerprint));
+        using var row = command.ExecuteReader();
+        return row.Read() ? ReadBook(row) : null;
     }
 
     private static BookEntry ReadBook(SqliteDataReader row) =>
@@ -174,6 +201,16 @@ sealed class BookStore
         return command.ExecuteNonQuery() == 1;
     }
 
+    public bool MarkOpened(long owner, long bookId)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            UPDATE books SET opened_order = (SELECT COALESCE(MAX(opened_order), 0) + 1 FROM books WHERE owner = $owner)
+            WHERE id = $id AND owner = $owner AND trashed = 0
+            """, ("$id", bookId), ("$owner", owner));
+        return command.ExecuteNonQuery() == 1;
+    }
+
     public bool SetTrashed(long owner, long bookId, bool trash)
     {
         using var connection = Open();
@@ -204,46 +241,65 @@ sealed class BookStore
         return command.ExecuteNonQuery() == 1;
     }
 
+    private const string VisiblePlaylists = """
+        FROM books AS target
+        JOIN books AS b ON b.fingerprint = target.fingerprint AND b.kind = target.kind
+        JOIN playlists AS p ON p.book_id = b.id
+        JOIN users AS u ON b.owner = u.id
+        WHERE target.owner = $owner AND target.id = $book AND target.trashed = 0 AND b.trashed = 0
+            AND p.deleted = 0 AND (b.id = target.id OR p.shared = 1)
+        """;
+
     public IReadOnlyList<SavedPlaylist> Playlists(long owner, long bookId)
     {
         using var connection = Open();
-        using var command = Command(connection, """
-            SELECT p.id, p.name, u.name, p.origin, p.shared, b.id = target.id, p.tracks
-            FROM books AS target
-            JOIN books AS b ON b.fingerprint = target.fingerprint AND b.kind = target.kind
-            JOIN playlists AS p ON p.book_id = b.id JOIN users AS u ON b.owner = u.id
-            WHERE target.owner = $owner AND target.id = $book AND target.trashed = 0 AND b.trashed = 0
-                AND p.deleted = 0 AND (b.id = target.id OR p.shared = 1)
-            ORDER BY b.id = target.id DESC, p.id DESC
-            """, ("$owner", owner), ("$book", bookId));
+        using var command = Command(connection,
+            "SELECT p.id, p.name, u.name, p.origin, p.shared, b.id = target.id, p.tracks, " +
+            "CASE WHEN p.cover IS NOT NULL THEN p.cover_version END\n" + VisiblePlaylists +
+            "\nORDER BY b.id = target.id DESC, p.id DESC", ("$owner", owner), ("$book", bookId));
         using var rows = command.ExecuteReader();
         var lists = new List<SavedPlaylist>();
         while (rows.Read())
         {
             lists.Add(new(rows.GetInt64(0), rows.GetString(1), rows.GetString(2), rows.GetString(3), rows.GetBoolean(4),
-                rows.GetBoolean(5), JsonSerializer.Deserialize<TrackCue[]>(rows.GetString(6)) ?? []));
+                rows.GetBoolean(5), JsonSerializer.Deserialize<TrackCue[]>(rows.GetString(6)) ?? [],
+                rows.IsDBNull(7) ? null : rows.GetInt64(7)));
         }
         return lists;
     }
 
-    public long SavePlaylist(long bookId, string name, string origin, TrackCue[] tracks)
+    public byte[]? GetPlaylistCover(long owner, long bookId, long id)
     {
         using var connection = Open();
-        using var command = Command(connection, """
-            INSERT INTO playlists(book_id, name, origin, tracks) VALUES ($book, $name, $origin, $tracks) RETURNING id
-            """, ("$book", bookId), ("$name", name), ("$origin", origin), ("$tracks", JsonSerializer.Serialize(tracks)));
-        return (long)command.ExecuteScalar()!;
+        using var command = Command(connection, "SELECT p.cover\n" + VisiblePlaylists + "\nAND p.id = $id",
+            ("$owner", owner), ("$book", bookId), ("$id", id));
+        return command.ExecuteScalar() as byte[];
     }
 
-    public bool UpdatePlaylist(long owner, long bookId, long id, string name, TrackCue[] tracks)
+    public long? SavePlaylist(long owner, long bookId, string name, TrackCue[] tracks, byte[]? cover)
     {
         using var connection = Open();
         using var command = Command(connection, """
-            UPDATE playlists SET name = $name, tracks = $tracks
+            INSERT INTO playlists(book_id, name, origin, tracks, cover, cover_version)
+            SELECT id, $name, 'manual', $tracks, $cover, $cover IS NOT NULL
+            FROM books WHERE id = $book AND owner = $owner AND trashed = 0 RETURNING id
+            """, ("$book", bookId), ("$owner", owner), ("$name", name), ("$tracks", JsonSerializer.Serialize(tracks)),
+            ("$cover", (object?)cover ?? DBNull.Value));
+        return (long?)command.ExecuteScalar();
+    }
+
+    public bool UpdatePlaylist(long owner, long bookId, long id, string name, TrackCue[] tracks, bool replaceCover, byte[]? cover)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            UPDATE playlists SET name = $name, tracks = $tracks,
+                cover = CASE WHEN $replace THEN $cover ELSE cover END,
+                cover_version = cover_version + $replace
             WHERE id = $id AND book_id = $book AND deleted = 0
                 AND EXISTS (SELECT 1 FROM books WHERE id = $book AND owner = $owner AND trashed = 0)
             """, ("$name", name), ("$tracks", JsonSerializer.Serialize(tracks)),
-            ("$id", id), ("$book", bookId), ("$owner", owner));
+            ("$id", id), ("$book", bookId), ("$owner", owner), ("$replace", replaceCover),
+            ("$cover", (object?)cover ?? DBNull.Value));
         return command.ExecuteNonQuery() == 1;
     }
 
@@ -333,5 +389,6 @@ sealed record Account(long Id, string Name, string Email, string Hash);
 sealed record BookEntry(long Id, string Title, string Kind, int PageCount, long? ActivePlaylist, int LastPage, bool Trashed);
 sealed record TrackCue(int Page, string? TrackId, string Reason, string? YouTubeVideoId = null, int? StartSeconds = null,
     string? YouTubeLabel = null);
-sealed record SavedPlaylist(long Id, string Name, string Author, string Origin, bool Shared, bool Owned, TrackCue[] Tracks);
+sealed record SavedPlaylist(long Id, string Name, string Author, string Origin, bool Shared, bool Owned, TrackCue[] Tracks,
+    long? CoverVersion);
 sealed record StoredAnalysis(long? PlaylistId, AnalysisResult Result);

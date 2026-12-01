@@ -1,5 +1,9 @@
+import { createRoomController } from "./rooms.js?v=2";
+import { stopPageTurn, turnPage } from "./page-turn.js";
+
 const el = id => document.getElementById(id);
-const library = el("library-dialog");
+const library = el("library-page");
+const libraryPath = "/kitapligim";
 const accountForm = el("account-form");
 const uploadForm = el("upload-book");
 const listForm = el("book-playlist-form");
@@ -11,12 +15,16 @@ const reader = el("pdf-reader");
 const stage = el("pdf-stage");
 const noteDialog = el("page-note");
 const noteForm = el("page-note-form");
+const questionDialog = el("book-question");
+const questionForm = el("book-question-form");
+const questionFeedback = el("book-question-feedback");
+const questionResult = el("book-question-result");
 const player = new Audio();
 player.preload = "none";
 const previewPlayer = new Audio();
 previewPlayer.preload = "none";
-const kinds = { novel: "Roman", manga: "Manga", technical: "Teknik kitap" };
-const origins = { manual: "Okur listesi", ollama: "Yerel AI", mixed: "Yerel AI ve kurallı analiz", rules: "Kurallı öneri", "no-text": "Metin bulunamadı" };
+const kinds = { novel: "Novel", manga: "Manga", technical: "Technical book" };
+const origins = { manual: "Reader playlist", ollama: "Local AI", mixed: "Local AI and rule-based analysis", rules: "Rule-based suggestion", "no-text": "No text found" };
 
 let register = false;
 let pdfModule;
@@ -25,6 +33,8 @@ let editingPlaylist;
 let activeYouTube;
 const videoTitleRequests = new Map();
 let showingTrash = false;
+let recentBook;
+let openedWrite = Promise.resolve();
 const progressWrites = new Map();
 let soundOn = false;
 let pausedOnPage;
@@ -35,23 +45,23 @@ let lastTrack;
 let pendingTracks = [];
 let playbackVersion = 0;
 
-async function api(path, method = "GET", body, keepalive = false) {
+async function api(path, method = "GET", body, keepalive = false, signal) {
   const headers = {};
   if (method !== "GET") headers["X-Sayfa-Request"] = "1";
   if (body && !(body instanceof FormData)) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(body);
   }
-  const response = await fetch("/api" + path, { method, headers, body, keepalive });
+  const response = await fetch("/api" + path, { method, headers, body, keepalive, signal });
   if (response.status === 204) return null;
   const data = await response.json().catch(() => null);
   if (response.ok) return data;
   const messages = {
-    401: "Giriş bilgilerini veya oturumunu kontrol et.",
-    404: "Bu kayıt artık kullanılamıyor.",
-    429: "Bir işlem zaten sürüyor ya da çok fazla deneme yapıldı. Biraz sonra tekrar dene."
+    401: "Check your sign-in details or sign in again.",
+    404: "This item is no longer available.",
+    429: "A request is already in progress or you made too many attempts. Try again shortly."
   };
-  throw new Error(data?.error ?? messages[response.status] ?? "İşlem tamamlanamadı.");
+  throw Object.assign(new Error(data?.error ?? messages[response.status] ?? "Could not complete the request."), { status: response.status });
 }
 
 async function busy(button, label, action, feedback) {
@@ -79,7 +89,7 @@ function actionMenu(name, actions) {
   menu.className = "actions-menu";
   const trigger = document.createElement("summary");
   trigger.textContent = "⋯";
-  trigger.setAttribute("aria-label", name + " seçenekleri");
+  trigger.setAttribute("aria-label", name + " options");
   const content = document.createElement("div");
   for (const [label, action] of actions) {
     const button = document.createElement("button");
@@ -120,16 +130,18 @@ async function refreshShelf() {
   const shelf = el("book-shelf");
   el("shelf-books").setAttribute("aria-pressed", String(!trash));
   el("shelf-trash").setAttribute("aria-pressed", String(trash));
-  uploadForm.hidden = trash;
+  el("upload-panel").hidden = trash;
+  el("recent-book").hidden = true;
   shelf.replaceChildren();
-  await Promise.allSettled(progressWrites.values());
+  await Promise.allSettled([openedWrite, ...progressWrites.values()]);
   const items = await api(trash ? "/books/trash" : "/books");
   if (trash !== showingTrash) return;
+  renderRecentBook(trash ? null : items[0]);
   shelf.replaceChildren();
   if (!items.length) {
     const empty = document.createElement("li");
     empty.className = "library-status";
-    empty.textContent = trash ? "Çöp kutusu boş." : "Kitaplığın boş.";
+    empty.textContent = trash ? "Trash is empty." : "Your library is empty.";
     shelf.append(empty);
   }
 
@@ -138,20 +150,30 @@ async function refreshShelf() {
     item.className = "shelf-row";
     const entry = document.createElement(trash ? "div" : "button");
     entry.className = "shelf-entry";
-    entry.textContent = book.title;
     if (!trash) {
       entry.type = "button";
       entry.addEventListener("click", () => openBook(book));
     }
-    const metadata = document.createElement("span");
-    metadata.textContent = kinds[book.kind] + " · " + book.lastPage + " / " + book.pageCount;
-    entry.append(metadata);
-    item.append(entry, actionMenu(book.title, [[trash ? "Geri yükle" : "Çöpe taşı", button => {
-      busy(button, "Bekle…", async () => {
+    const cover = reviewText("span", "", "shelf-cover");
+    cover.setAttribute("aria-hidden", "true");
+    cover.append(reviewText("span", "", "book-icon"));
+    const info = reviewText("span", "", "shelf-info");
+    info.append(reviewText("strong", book.title),
+      reviewText("span", kinds[book.kind] + " · " + book.lastPage + " / " + book.pageCount, "shelf-meta"));
+    if (!trash) {
+      const progress = document.createElement("progress");
+      progress.max = book.pageCount;
+      progress.value = book.lastPage;
+      progress.setAttribute("aria-hidden", "true");
+      info.append(progress);
+    }
+    entry.append(cover, info);
+    item.append(entry, actionMenu(book.title, [[trash ? "Restore" : "Move to trash", button => {
+      busy(button, "Please wait…", async () => {
         await api("/books/" + book.id + "/trash", "PUT", { trashed: !trash });
         if (!trash && opened?.book.id === book.id) closeBook();
         await refreshShelf();
-        setFeedback(el("library-status"), trash ? "Kitap geri yüklendi." : "Kitap çöp kutusuna taşındı.");
+        setFeedback(el("library-status"), trash ? "Book restored." : "Book moved to trash.");
         el(showingTrash ? "shelf-trash" : "shelf-books").focus();
       }, el("library-status"));
     }]]));
@@ -168,27 +190,69 @@ for (const [id, trash] of [["shelf-books", false], ["shelf-trash", true]]) {
   });
 }
 
-function openLibrary() {
-  el("library-status").textContent = "";
-  library.showModal();
-  refreshLibrary().catch(error => { el("library-status").textContent = error.message; });
+function renderRecentBook(book) {
+  recentBook = book;
+  el("recent-book").hidden = !book;
+  if (!book) return;
+  el("resume-name").textContent = book.title;
+  el("resume-position").textContent = kinds[book.kind] + " · Page " + book.lastPage + " / " + book.pageCount;
+  el("resume-progress").max = book.pageCount;
+  el("resume-progress").value = book.lastPage;
 }
 
-el("open-library").addEventListener("click", openLibrary);
+function showScreen(focus = false) {
+  const inLibrary = location.pathname.replace(/\/$/, "") === libraryPath;
+  library.hidden = !inLibrary;
+  el("demo-workspace").hidden = inLibrary || Boolean(opened);
+  el("demo-mode-switch").hidden = inLibrary || Boolean(opened);
+  el("book-workspace").hidden = inLibrary || !opened;
+  el("open-library").setAttribute("aria-current", inLibrary ? "page" : "false");
+  document.title = inLibrary ? "Sayfa Sesi — My Library" : "Sayfa Sesi — Reader";
+  if (inLibrary) {
+    closeTrackPicker();
+    stopTrackPreview();
+    document.dispatchEvent(new Event("library:open"));
+    el("library-status").textContent = "";
+    refreshLibrary().catch(error => setFeedback(el("library-status"), error.message));
+  }
+  if (focus) {
+    window.scrollTo(0, 0);
+    if (inLibrary) el("library-heading").focus();
+    else if (opened) el("uploaded-title").focus();
+    else el("open-library").focus();
+  }
+}
+
+function navigate(path) {
+  if (location.pathname !== path) history.pushState(null, "", path + location.hash);
+  showScreen(true);
+}
+
+function openLibrary() { navigate(libraryPath); }
+
+for (const [id, path] of [["open-library", libraryPath], ["library-back", "/"]]) {
+  el(id).addEventListener("click", event => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(path);
+  });
+}
+window.addEventListener("popstate", () => showScreen(true));
+el("resume-open").addEventListener("click", () => { if (recentBook) void openBook(recentBook); });
 function setAccountMode(createAccount) {
   register = createAccount;
   el("account-name-field").hidden = !register;
   accountForm.elements.name.required = register;
   accountForm.elements.password.autocomplete = register ? "new-password" : "current-password";
-  el("account-submit").textContent = register ? "Hesap oluştur" : "Giriş yap";
-  el("change-account-mode").textContent = register ? "Giriş ekranına dön" : "Hesap oluştur";
+  el("account-submit").textContent = register ? "Create account" : "Sign in";
+  el("change-account-mode").textContent = register ? "Back to sign in" : "Create account";
 }
 
 el("change-account-mode").addEventListener("click", () => setAccountMode(!register));
 
 accountForm.addEventListener("submit", event => {
   event.preventDefault();
-  busy(event.submitter, "Bekle…", async () => {
+  busy(event.submitter, "Please wait…", async () => {
     await api(register ? "/register" : "/login", "POST", Object.fromEntries(new FormData(accountForm)));
     accountForm.reset();
     await refreshLibrary();
@@ -196,7 +260,7 @@ accountForm.addEventListener("submit", event => {
 });
 
 el("log-out").addEventListener("click", event => {
-  busy(event.currentTarget, "Bekle…", async () => {
+  busy(event.currentTarget, "Please wait…", async () => {
     await Promise.allSettled(progressWrites.values());
     await api("/logout", "POST");
     setAccountMode(false);
@@ -208,34 +272,32 @@ el("log-out").addEventListener("click", event => {
 
 uploadForm.addEventListener("submit", event => {
   event.preventDefault();
-  busy(event.submitter, "PDF ekleniyor…", async () => {
+  busy(event.submitter, "Adding PDF…", async () => {
     const book = await api("/books", "POST", new FormData(uploadForm));
     uploadForm.reset();
     await openBook(book, true);
   }, el("library-status"));
 });
 
-async function openBook(book, showAnalysisPanel = false) {
+async function openBook(book, showAnalysisPanel = false, initialPage = book.lastPage) {
   closeBook(false);
-  const state = { book, page: book.lastPage, lists: [], tracks: new Map(), mentions: new Map(), tab: "recommended" };
+  const state = { book, page: initialPage, lists: [], tracks: new Map(), mentions: new Map(), tab: "recommended" };
   opened = state;
-  library.close();
+  openedWrite = openedWrite.then(() => api("/books/" + book.id + "/opened", "PUT", undefined, true)).catch(() => {});
   document.dispatchEvent(new Event("library:open"));
-  el("demo-workspace").hidden = true;
-  el("demo-mode-switch").hidden = true;
-  el("book-workspace").hidden = false;
   el("uploaded-title").textContent = book.title;
   el("uploaded-title").title = book.title;
-  el("uploaded-title").focus();
+  navigate("/");
   el("uploaded-kind").textContent = kinds[book.kind];
   el("original-pdf").href = "/api/books/" + book.id + "/pdf";
   el("pdf-canvas").hidden = true;
-  el("pdf-message").textContent = "PDF açılıyor…";
+  el("pdf-message").textContent = "Opening PDF…";
   setFeedback(el("pdf-feedback"), "");
   el("playlist-feedback").textContent = "";
   el("analysis-result").replaceChildren();
   el("analysis-review-open").hidden = true;
   setFeedback(el("analysis-feedback"), "");
+  setFeedback(el("analysis-review-status"), "");
   setFeedback(el("draft-feedback"), "");
   setFeedback(el("analysis-draft-status"), "");
   el("analysis-draft-link").hidden = true;
@@ -243,6 +305,7 @@ async function openBook(book, showAnalysisPanel = false) {
   el("create-book-playlist").open = false;
   el("saved-playlists").replaceChildren();
   listForm.reset();
+  showCoverPreview(listForm);
   analysisForm.reset();
   el("cue-rows").replaceChildren();
   for (const field of ["start", "end"]) analysisForm.elements[field].max = book.pageCount;
@@ -270,7 +333,8 @@ async function loadBookData(state) {
     state.mentions.get(cue.page).push(cue);
   }
   renderLists();
-  if (latest) showAnalysis(latest.result);
+  const analysis = state.analysisResult ?? latest?.result;
+  if (analysis) showAnalysis(analysis);
 }
 
 async function loadPdf(state) {
@@ -289,36 +353,38 @@ async function loadPdf(state) {
     state.pdf = await state.loading.promise;
     if (opened === state) renderPage();
   } catch {
-    if (opened === state) el("pdf-message").textContent = "Sayfa çizilemedi. PDF’yi ayrı sekmede açabilirsin.";
+    if (opened === state) el("pdf-message").textContent = "Could not display the page. You can open the PDF in a new tab.";
   }
 }
 
 function closeBook(showDemo = true) {
+  readingRoom.leaveReader();
   closeTrackPicker();
   const previous = opened;
   opened = undefined;
+  previous?.analysisRequest?.abort();
+  previous?.questionRequest?.abort();
   previous?.renderTask?.cancel();
+  stopPageTurn(stage);
+  stage.removeAttribute("aria-busy");
   previous?.loading?.destroy().catch(() => {});
   closeYouTubePlayer();
   if (editDialog.open) editDialog.close();
   if (noteDialog.open) noteDialog.close();
+  if (questionDialog.open) questionDialog.close();
   if (analysisReview.open) analysisReview.close();
   leaveFullscreen();
   soundOn = false;
   lastTrack = undefined;
   stopAudio();
-  if (showDemo) {
-    el("book-workspace").hidden = true;
-    el("demo-workspace").hidden = false;
-    el("demo-mode-switch").hidden = false;
-  }
+  if (showDemo && library.hidden) showScreen();
 }
 
 el("back-demo").addEventListener("click", () => closeBook());
 
 function renderPage() {
   const { page, book } = opened;
-  el("uploaded-page-status").textContent = "Sayfa " + page + " / " + book.pageCount;
+  el("uploaded-page-status").textContent = "Page " + page + " / " + book.pageCount;
   el("page-number").max = book.pageCount;
   el("page-number").value = page;
   el("page-total").textContent = "/ " + book.pageCount;
@@ -332,30 +398,40 @@ function renderPage() {
 
 async function drawPage(state, number) {
   state.renderTask?.cancel();
+  stopPageTurn(stage);
   const canvas = el("pdf-canvas");
   const message = el("pdf-message");
   const drawing = state.drawing = (state.drawing ?? 0) + 1;
-  canvas.hidden = true;
-  message.textContent = "Sayfa açılıyor…";
+  stage.setAttribute("aria-busy", "true");
+  if (canvas.hidden) message.textContent = "Loading page…";
   try {
     const page = await state.pdf.getPage(number);
     if (opened !== state || state.drawing !== drawing) return;
     const original = page.getViewport({ scale: 1 });
     const scale = Math.min(2.4, 1750 / Math.max(original.width, original.height));
     const viewport = page.getViewport({ scale });
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
-    stage.style.setProperty("--paper-ratio", String(viewport.width / viewport.height));
-    state.renderTask = page.render({ canvas, viewport });
+    const next = document.createElement("canvas");
+    next.width = Math.ceil(viewport.width);
+    next.height = Math.ceil(viewport.height);
+    state.renderTask = page.render({ canvas: next, viewport });
     await state.renderTask.promise;
     if (opened !== state || state.drawing !== drawing) return;
+    const direction = number - state.renderedPage;
+    if (!canvas.hidden && Math.abs(direction) === 1) turnPage(stage, canvas, direction);
+    canvas.width = next.width;
+    canvas.height = next.height;
+    canvas.getContext("2d").drawImage(next, 0, 0);
+    stage.style.setProperty("--paper-ratio", String(viewport.width / viewport.height));
+    state.renderedPage = number;
     canvas.hidden = false;
     message.textContent = "";
   } catch (error) {
     if (opened === state && state.drawing === drawing && error.name !== "RenderingCancelledException") {
-      message.textContent = "Bu sayfa çizilemedi. PDF’yi ayrı sekmede açabilirsin.";
+      message.textContent = "Could not display this page. You can open the PDF in a new tab.";
       canvas.hidden = true;
     }
+  } finally {
+    if (opened === state && state.drawing === drawing) stage.removeAttribute("aria-busy");
   }
 }
 
@@ -365,7 +441,7 @@ function saveProgress(state, page) {
   const request = previous.then(() => api("/books/" + id + "/progress", "PUT", { page }, true))
     .catch(() => {
       if (opened === state && state.page === page) {
-        setFeedback(el("pdf-feedback"), "Okuma konumu kaydedilemedi. Sayfa numarasını yeniden onaylayabilirsin.");
+        setFeedback(el("pdf-feedback"), "Could not save your reading position. Confirm the page number again to retry.");
       }
     }).finally(() => {
       if (progressWrites.get(id) === request) progressWrites.delete(id);
@@ -373,17 +449,20 @@ function saveProgress(state, page) {
   progressWrites.set(id, request);
 }
 
-function goToPage(page) {
+function goToPage(page, fromRoom = false) {
   const state = opened;
   if (!state) return;
   const jump = el("page-number");
   if (!Number.isInteger(page) || page < 1 || page > state.book.pageCount) {
-    setFeedback(el("pdf-feedback"), "1 ile " + state.book.pageCount + " arasında bir sayfa gir.");
+    setFeedback(el("pdf-feedback"), "Enter a page number from 1 to " + state.book.pageCount + ".");
     jump.focus();
     return;
   }
   setFeedback(el("pdf-feedback"), "");
-  saveProgress(state, page);
+  if (!fromRoom) {
+    readingRoom.localPage(page, page !== state.page);
+    saveProgress(state, page);
+  }
   if (page === state.page) return;
   state.page = page;
   stage.scrollTo(0, 0);
@@ -432,7 +511,7 @@ function updateFullscreen() {
   const expanded = isFullscreen();
   if (expanded) closeYouTubePlayer();
   el("pdf-fullscreen").setAttribute("aria-pressed", String(expanded));
-  el("pdf-fullscreen").textContent = expanded ? "Tam ekrandan çık" : "Tam ekran";
+  el("pdf-fullscreen").textContent = expanded ? "Exit full screen" : "Full screen";
 }
 
 function leaveFullscreen() {
@@ -456,7 +535,7 @@ el("pdf-fullscreen").addEventListener("click", async () => {
 });
 document.addEventListener("fullscreenchange", updateFullscreen);
 document.addEventListener("keydown", event => {
-  if (event.defaultPrevented || !opened || noteDialog.open || library.open) return;
+  if (event.defaultPrevented || !opened || noteDialog.open || !library.hidden) return;
   if (event.key === "Escape" && isFullscreen()) leaveFullscreen();
   if (!reader.contains(event.target) || event.target.closest?.("input, select, textarea, button")) return;
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -471,10 +550,10 @@ el("page-note-open").addEventListener("click", async () => {
   const target = noteTarget = { path: "/books/" + book.id + "/notes/" + page };
   const field = noteForm.elements.text;
   const submit = noteForm.querySelector("[type=submit]");
-  el("page-note-heading").textContent = "Sayfa " + page + " notu";
+  el("page-note-heading").textContent = "Page " + page + " note";
   field.value = "";
   field.disabled = submit.disabled = true;
-  setFeedback(el("note-feedback"), "Not açılıyor…");
+  setFeedback(el("note-feedback"), "Loading note…");
   noteDialog.showModal();
   try {
     const note = await api(target.path);
@@ -494,30 +573,101 @@ noteForm.addEventListener("submit", event => {
   const target = noteTarget;
   if (!target) return;
   const text = noteForm.elements.text.value;
-  busy(event.submitter, "Kaydediliyor…", async () => {
+  busy(event.submitter, "Saving…", async () => {
     await api(target.path, "PUT", { text });
-    if (noteTarget === target) setFeedback(el("note-feedback"), "Not kaydedildi.");
+    if (noteTarget === target) setFeedback(el("note-feedback"), "Note saved.");
   }, el("note-feedback"));
+});
+
+el("book-question-open").addEventListener("click", () => {
+  if (!opened) return;
+  const { book, page } = opened;
+  questionForm.reset();
+  questionResult.hidden = true;
+  questionResult.replaceChildren();
+  setFeedback(questionFeedback, "");
+  for (const name of ["start", "end"]) questionForm.elements[name].max = book.pageCount;
+  questionForm.elements.start.value = page;
+  questionForm.elements.end.value = Math.min(page + 2, book.pageCount);
+  questionDialog.showModal();
+  questionForm.elements.question.focus();
+});
+
+questionDialog.addEventListener("close", () => {
+  if (!questionDialog.open) opened?.questionRequest?.abort();
+});
+
+function modelFeedback(status) {
+  switch (status) {
+    case "unavailable": return "Could not reach Ollama. Start Ollama and try again.";
+    case "model-missing": return "Ollama is running, but the selected model is missing.";
+    case "timeout": return "The local model ran out of time.";
+    case "busy": return "The local model is busy. Try again shortly.";
+    case "invalid-response": return "The local model returned an incomplete result.";
+    case "unverified-source": return "The local model's citations could not be verified.";
+    default: return "The local model could not return a result.";
+  }
+}
+
+questionForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const state = opened;
+  if (!state) return;
+  const { start, end, question } = questionForm.elements;
+  const payload = { start: start.valueAsNumber, end: end.valueAsNumber, question: question.value.trim() };
+  state.questionRequest?.abort();
+  const request = state.questionRequest = new AbortController();
+  questionResult.hidden = true;
+  questionResult.replaceChildren();
+  void busy(event.submitter ?? questionForm.querySelector("[type=submit]"), "Preparing answer…", async () => {
+    try {
+      const result = await api("/books/" + state.book.id + "/questions", "POST", payload, false, request.signal);
+      if (opened !== state || state.questionRequest !== request || !questionDialog.open) return;
+      if (result.status !== "answered") {
+        const message = result.status === "no-text" ? "The selected pages have no readable text. This PDF may be a scan."
+          : result.status === "insufficient-source"
+            ? "The selected pages do not provide enough information to answer." + (result.missing ? " " + result.missing : "")
+            : modelFeedback(result.status);
+        setFeedback(questionFeedback, message);
+        return;
+      }
+
+      const list = document.createElement("ul");
+      for (const source of result.sources) {
+        const item = document.createElement("li");
+        item.append(sourcePage(source.page, questionDialog), reviewText("blockquote", source.text));
+        list.append(item);
+      }
+      questionResult.append(reviewText("h3", "Answer"), reviewText("p", result.answer),
+        reviewText("h3", "Explanation"), reviewText("p", result.explanation), reviewText("h3", "Sources"), list);
+      questionResult.hidden = false;
+      setFeedback(questionFeedback, result.sources.length + " source pages found.");
+    } catch (error) {
+      if (!request.signal.aborted && opened === state && state.questionRequest === request) throw error;
+    } finally {
+      if (state.questionRequest === request) state.questionRequest = undefined;
+    }
+  }, questionFeedback);
 });
 
 function renderAudio(error = "") {
   el("uploaded-sound").textContent = isVideoOnlyPage()
-    ? (activeYouTube ? "YouTube oynatıcısına git" : "YouTube oynatıcısını aç")
-    : (soundOn ? "Duraklat" : "Oynat");
+    ? (activeYouTube ? "Go to YouTube player" : "Open YouTube player")
+    : (soundOn ? "Pause" : "Play");
   el("uploaded-stop").disabled = !soundOn && !playing && !activeYouTube;
-  let status = "Durduruldu";
-  if (soundOn) status = playing ? (player.paused ? "Parça yükleniyor…" : "Müzik çalıyor") : "Sayfaya bağlı müzik bekleniyor";
-  else if (playing) status = "Duraklatıldı";
-  if (activeYouTube) status = "YouTube oynatıcısından oynat ve sesi ayarla.";
-  else if (!playing && !el("scene-links").hidden) status = "Bu sayfada bir YouTube videosu var.";
+  let status = "Stopped";
+  if (soundOn) status = playing ? (player.paused ? "Loading track…" : "Music playing") : "Waiting for a track on this page";
+  else if (playing) status = "Paused";
+  if (activeYouTube) status = "Use the YouTube player to control playback and volume.";
+  else if (!playing && !el("scene-links").hidden) status = "This page has a YouTube video.";
   el("uploaded-sound-status").textContent = error || status;
   const track = playing ?? lastTrack;
   const details = el("uploaded-track");
   details.hidden = !track;
   if (!track) return;
-  el("uploaded-track-label").textContent = playing && soundOn ? "Ne çalıyor?" : "Son çalan";
+  el("uploaded-track-label").textContent = playing && soundOn ? "Now playing" : "Last played";
   el("uploaded-track-title").textContent = track.title;
-  el("uploaded-track-credit").textContent = track.artist + (track.editor ? " · Listeyi hazırlayan " + track.editor : "");
+  el("uploaded-track-credit").textContent = track.artist + (track.editor ? " · Playlist by " + track.editor : "");
   el("uploaded-track-reason").textContent = track.reason;
   el("uploaded-track-source").href = track.sourceUrl;
   el("uploaded-track-license").href = track.licenseUrl;
@@ -590,7 +740,7 @@ function startPlayback() {
     if (version !== playbackVersion) return;
     playing = undefined;
     if (pendingTracks.length) playNext();
-    else renderAudio("Parça oynatılamadı.");
+    else renderAudio("Could not play the track.");
   });
 }
 
@@ -600,7 +750,7 @@ player.addEventListener("error", () => {
   ++playbackVersion;
   playing = undefined;
   if (pendingTracks.length) playNext();
-  else renderAudio("Müzik bağlantısı kesildi.");
+  else renderAudio("The audio connection was lost.");
 });
 el("uploaded-sound").addEventListener("click", () => {
   if (!opened) return;
@@ -635,7 +785,7 @@ if (savedVolume !== null && /^\d{1,3}$/.test(savedVolume)) volume.value = savedV
 function updateVolume() {
   player.volume = volume.valueAsNumber / 100;
   previewPlayer.volume = Math.min(player.volume, 0.45);
-  el("uploaded-volume-value").value = "%" + volume.value;
+  el("uploaded-volume-value").value = volume.value + "%";
 }
 updateVolume();
 volume.addEventListener("input", () => {
@@ -662,7 +812,7 @@ function renderLists() {
   if (!lists.length) {
     const empty = document.createElement("p");
     empty.className = "library-status";
-    empty.textContent = community ? "Bu PDF için paylaşılmış liste yok." : "Bir liste oluştur veya bölümünü analiz et.";
+    empty.textContent = community ? "There are no shared playlists for this PDF." : "Create a playlist or analyze this chapter.";
     container.append(empty);
   }
 
@@ -670,7 +820,16 @@ function renderLists() {
     const row = document.createElement("div");
     row.className = "saved-list-row";
     const button = el("playlist-template").content.firstElementChild.cloneNode(true);
-    button.querySelector(".playlist-art").remove();
+    const art = button.querySelector(".playlist-art");
+    art.dataset.art = list.origin === "manual" ? "paper" : "strings";
+    art.firstElementChild.textContent = "♫";
+    if (list.coverVersion != null) {
+      const cover = document.createElement("img");
+      cover.alt = "";
+      cover.addEventListener("error", () => cover.remove(), { once: true });
+      cover.src = playlistCoverUrl(state, list);
+      art.append(cover);
+    }
     button.querySelector("strong").textContent = list.name;
     button.querySelector(".playlist-text > span").textContent = list.author + " · " + (origins[list.origin] ?? "");
     button.setAttribute("aria-pressed", String(list.id === state.book.activePlaylist));
@@ -688,16 +847,16 @@ function renderLists() {
     row.append(button);
     if (list.owned) {
       row.append(actionMenu(list.name, [
-        ["Düzenle", button => {
+        ["Edit", button => {
           button.closest("details").open = false;
           openPlaylistEditor(list);
         }],
-        [list.shared ? "Paylaşımı kapat" : "Paylaş", button => busy(button, "Bekle…", async () => {
+        [list.shared ? "Stop sharing" : "Share", button => busy(button, "Please wait…", async () => {
           await api("/playlists/" + list.id + "/sharing", "PUT", { shared: !list.shared });
           await refreshLists(state);
-          if (opened === state) el("playlist-feedback").textContent = list.shared ? "Listeye yalnızca sen erişebilirsin." : "Liste aynı PDF’ye sahip okurlara açıldı.";
+          if (opened === state) el("playlist-feedback").textContent = list.shared ? "Your playlist is now private." : "The playlist is now shared with readers who have the same PDF.";
         }, el("playlist-feedback"))],
-        ["Sil", button => busy(button, "Bekle…", async () => {
+        ["Delete", button => busy(button, "Please wait…", async () => {
           await api("/playlists/" + list.id, "DELETE");
           if (opened !== state) return;
           if (state.book.activePlaylist === list.id) {
@@ -705,7 +864,7 @@ function renderLists() {
             stopAudio();
           }
           await refreshLists(state);
-          if (opened === state) el("playlist-feedback").textContent = "Liste silindi.";
+          if (opened === state) el("playlist-feedback").textContent = "Playlist deleted.";
         }, el("playlist-feedback"))]
       ]));
     }
@@ -753,16 +912,16 @@ function renderYouTubeLinks() {
   container.hidden = !links.length;
   container.replaceChildren();
   for (const [index, cue] of links.entries()) {
-    const fallback = cue.youTubeLabel || (links.length === 1 ? "YouTube videosu" : "YouTube videosu " + (index + 1));
+    const fallback = cue.youTubeLabel || (links.length === 1 ? "YouTube video" : "YouTube video " + (index + 1));
     const button = reviewText("button", fallback, "page-button youtube-cue-button");
     button.type = "button";
-    button.setAttribute("aria-label", fallback + " · YouTube oynatıcısını aç");
+    button.setAttribute("aria-label", fallback + " · Open YouTube player");
     button.addEventListener("click", () => openYouTubePlayer(cue, button));
     container.append(button);
     lookupVideoTitle(watchUrl(cue, false)).then(metadata => {
       if (!button.isConnected || !metadata?.title) return;
       button.textContent = metadata.title;
-      button.setAttribute("aria-label", metadata.title + " · YouTube oynatıcısını aç");
+      button.setAttribute("aria-label", metadata.title + " · Open YouTube player");
     });
   }
   renderAudio();
@@ -785,7 +944,7 @@ async function openYouTubePlayer(cue, trigger) {
   if (!opened || isFullscreen() || !pageVideos().some(item => videoKey(item) === key)) return;
 
   closeYouTubePlayer();
-  const title = trigger.textContent || "YouTube videosu";
+  const title = trigger.textContent || "YouTube video";
   const frame = document.createElement("iframe");
   frame.title = title + " · YouTube";
   frame.allow = "encrypted-media; picture-in-picture; fullscreen";
@@ -843,7 +1002,7 @@ for (const tab of ["recommended", "community"]) {
 
 function stopTrackPreview() {
   if (!trackPreview) return;
-  const { timer, button, track } = trackPreview;
+  const { timer, button, track, feedback } = trackPreview;
   trackPreview = undefined;
   clearTimeout(timer);
   previewPlayer.pause();
@@ -852,8 +1011,9 @@ function stopTrackPreview() {
     previewPlayer.load();
   }
   player.muted = false;
+  feedback.textContent = "";
   button.textContent = "▶";
-  button.setAttribute("aria-label", track.title + " önizlemesini oynat");
+  button.setAttribute("aria-label", track.title + " preview: play");
 }
 
 function previewTrack(track, button, feedback, hover = false) {
@@ -862,27 +1022,35 @@ function previewTrack(track, button, feedback, hover = false) {
   feedback.textContent = "";
   if (stop) return;
 
-  const request = trackPreview = { track, button, hover };
+  const request = trackPreview = { track, button, feedback, hover };
   function start() {
     previewPlayer.src = track.audioUrl;
+    if (!hover) feedback.textContent = "Loading preview…";
+    request.timer = setTimeout(() => failPreview(request, "The audio source did not respond. Try again."), 10000);
     previewPlayer.play().then(() => {
       if (trackPreview !== request) return;
+      clearTimeout(request.timer);
+      feedback.textContent = "";
       request.playing = true;
       player.muted = true;
       if (activeYouTube) closeYouTubePlayer();
       button.textContent = "■";
-      button.setAttribute("aria-label", track.title + " önizlemesini durdur");
+      button.setAttribute("aria-label", track.title + " preview: stop");
       request.timer = setTimeout(stopTrackPreview, 8000);
     }).catch(error => {
-      if (trackPreview !== request) return;
-      stopTrackPreview();
-      feedback.textContent = error.name === "NotAllowedError"
-        ? "Dinlemek için parçanın yanındaki ▶ düğmesine bas."
-        : "Bu parçanın önizlemesi oynatılamadı.";
+      failPreview(request, error.name === "NotAllowedError"
+        ? "Press ▶ next to the track to listen."
+        : "Could not play this preview.");
     });
   }
   if (hover) request.timer = setTimeout(start, 220);
   else start();
+}
+
+function failPreview(request, message) {
+  if (trackPreview !== request) return;
+  stopTrackPreview();
+  request.feedback.textContent = message;
 }
 
 function closeTrackPicker() {
@@ -894,8 +1062,8 @@ function closeTrackPicker() {
 
 previewPlayer.addEventListener("ended", stopTrackPreview);
 previewPlayer.addEventListener("error", () => {
-  if (!trackPreview?.playing || !previewPlayer.error) return;
-  stopTrackPreview();
+  if (!trackPreview || !previewPlayer.error) return;
+  failPreview(trackPreview, "Could not reach the audio source.");
 });
 document.addEventListener("click", event => {
   if (openTrackPicker && !openTrackPicker.contains(event.target)) closeTrackPicker();
@@ -909,7 +1077,7 @@ document.addEventListener("visibilitychange", () => {
 function trackPreviewButton(track, hoverTarget, feedback, className) {
   const preview = reviewText("button", "▶", className);
   preview.type = "button";
-  preview.setAttribute("aria-label", track.title + " önizlemesini oynat");
+  preview.setAttribute("aria-label", track.title + " preview: play");
   preview.addEventListener("click", () => previewTrack(track, preview, feedback));
   hoverTarget.addEventListener("pointerenter", event => {
     if (event.pointerType === "mouse") previewTrack(track, preview, feedback, true);
@@ -921,7 +1089,7 @@ function trackPreviewButton(track, hoverTarget, feedback, className) {
 }
 
 function trackPicker(tracks, trackId) {
-  const field = reviewText("div", "Parça", "track-picker-field");
+  const field = reviewText("div", "Track", "track-picker-field");
   const picker = document.createElement("details");
   picker.className = "track-picker";
   const summary = document.createElement("summary");
@@ -930,7 +1098,7 @@ function trackPicker(tracks, trackId) {
   input.name = "track";
   const options = document.createElement("ul");
   options.className = "track-picker-options";
-  options.setAttribute("aria-label", "Katalog parçaları");
+  options.setAttribute("aria-label", "Catalog tracks");
   const feedback = reviewText("p", "", "library-status");
   feedback.setAttribute("role", "status");
   const choices = new Map();
@@ -941,7 +1109,7 @@ function trackPicker(tracks, trackId) {
     choices.get(track.id).setAttribute("aria-current", "true");
     selected = input.value = track.id;
     summary.textContent = track.title;
-    summary.setAttribute("aria-label", "Parça: " + track.title);
+    summary.setAttribute("aria-label", "Track: " + track.title);
   }
 
   for (const track of tracks.values()) {
@@ -984,7 +1152,7 @@ function addCueRow(cue = {}, form = listForm) {
   const row = document.createElement("div");
   row.className = youtube ? "cue-row youtube-cue" : "cue-row";
   const pageLabel = document.createElement("label");
-  pageLabel.append("Sayfa");
+  pageLabel.append("Page");
   const input = document.createElement("input");
   input.name = "page";
   input.type = "number";
@@ -996,7 +1164,7 @@ function addCueRow(cue = {}, form = listForm) {
   const remove = document.createElement("button");
   remove.type = "button";
   remove.className = "text-button";
-  remove.textContent = "Kaldır";
+  remove.textContent = "Remove";
   remove.addEventListener("click", () => {
     if (openTrackPicker && row.contains(openTrackPicker)) closeTrackPicker();
     row.remove();
@@ -1004,7 +1172,7 @@ function addCueRow(cue = {}, form = listForm) {
   });
   if (youtube) {
     const timeLabel = document.createElement("label");
-    timeLabel.append("Başlangıç saniyesi (isteğe bağlı)");
+    timeLabel.append("Start time in seconds (optional)");
     const timestamp = document.createElement("input");
     timestamp.type = "number";
     timestamp.name = "seconds";
@@ -1024,9 +1192,9 @@ function addCueRow(cue = {}, form = listForm) {
 function videoEditor(cue) {
   const section = document.createElement("div");
   section.className = "youtube-editor";
-  const title = reviewText("strong", cue.youTubeLabel || "YouTube videosu", "youtube-editor-title");
+  const title = reviewText("strong", cue.youTubeLabel || "YouTube video", "youtube-editor-title");
   const details = document.createElement("details");
-  const summary = reviewText("summary", cue.youTubeUrl ? "Bağlantıyı düzenle" : "Bağlantı ekle");
+  const summary = reviewText("summary", cue.youTubeUrl ? "Edit link" : "Add link");
   details.open = !cue.youTubeUrl;
   const url = document.createElement("input");
   url.type = "url";
@@ -1034,15 +1202,15 @@ function videoEditor(cue) {
   url.value = cue.youTubeUrl;
   url.maxLength = 1000;
   url.required = true;
-  const urlLabel = reviewText("label", "YouTube linki");
+  const urlLabel = reviewText("label", "YouTube link");
   urlLabel.append(url);
   const label = document.createElement("input");
   label.name = "youtube-label";
   label.maxLength = 180;
   label.value = cue.youTubeLabel ?? "";
-  const labelField = reviewText("label", "Başlık alınamazsa gösterilecek ad");
+  const labelField = reviewText("label", "Display name if the title is unavailable");
   labelField.append(label);
-  const lookup = reviewText("button", "Başlığı getir", "text-button");
+  const lookup = reviewText("button", "Fetch title", "text-button");
   lookup.type = "button";
   const status = reviewText("p", "", "library-status");
   status.setAttribute("role", "status");
@@ -1051,7 +1219,7 @@ function videoEditor(cue) {
   let titleTimer;
 
   function displayTitle() {
-    title.textContent = resolvedTitle || label.value.trim() || "YouTube videosu";
+    title.textContent = resolvedTitle || label.value.trim() || "YouTube video";
   }
 
   async function resolveTitle(closeOnSuccess = false) {
@@ -1062,14 +1230,14 @@ function videoEditor(cue) {
     displayTitle();
     status.textContent = "";
     if (!value || !url.checkValidity()) return;
-    status.textContent = "Video başlığı alınıyor…";
+    status.textContent = "Fetching video title…";
     const result = await lookupVideoTitle(value);
     if (version !== lookupVersion || url.value.trim() !== value || !section.isConnected) return;
     resolvedTitle = result?.title;
     displayTitle();
-    status.textContent = resolvedTitle ? "" : "Video başlığı alınamadı. Bu video için bir ad yazabilirsin.";
+    status.textContent = resolvedTitle ? "" : "Could not fetch the title. You can enter a name for this video.";
     if (resolvedTitle) {
-      summary.textContent = "Bağlantıyı düzenle";
+      summary.textContent = "Edit link";
       if (closeOnSuccess || !details.contains(document.activeElement)) {
         details.open = false;
         if (closeOnSuccess) summary.focus();
@@ -1097,7 +1265,7 @@ function videoEditor(cue) {
 function updateDraftButton() {
   const count = el("cue-rows").childElementCount;
   el("analysis-draft-link").hidden = count === 0;
-  el("analysis-draft-link").textContent = "Taslağı aç (" + count + ")";
+  el("analysis-draft-link").textContent = "Open draft (" + count + ")";
 }
 
 function cuePayload(row) {
@@ -1114,8 +1282,56 @@ function cuePayload(row) {
 }
 
 function addManualCue(cue) {
-  if (!addCueRow(cue)) setFeedback(el("draft-feedback"), "Listeye en fazla 24 seçim eklenebilir.");
+  if (!addCueRow(cue)) setFeedback(el("draft-feedback"), "A playlist can have up to 24 entries.");
   else setFeedback(el("draft-feedback"), "");
+}
+
+function playlistCoverUrl(state, list) {
+  return "/api/books/" + state.book.id + "/playlists/" + list.id + "/cover?v=" + list.coverVersion;
+}
+
+function showCoverPreview(form) {
+  const preview = form.querySelector("[data-cover-preview]");
+  if (preview.src.startsWith("blob:")) URL.revokeObjectURL(preview.src);
+  const file = form.elements.cover.files[0];
+  const saved = form.elements.removeCover?.checked ? "" : form.dataset.savedCover;
+  const src = file ? URL.createObjectURL(file) : saved;
+  preview.hidden = !src;
+  if (src) preview.src = src;
+  else preview.removeAttribute("src");
+}
+
+for (const form of [listForm, editForm]) {
+  form.elements.cover.addEventListener("change", () => {
+    if (form.elements.removeCover && form.elements.cover.files.length) form.elements.removeCover.checked = false;
+    showCoverPreview(form);
+  });
+}
+editForm.elements.removeCover.addEventListener("change", () => {
+  if (editForm.elements.removeCover.checked) editForm.elements.cover.value = "";
+  showCoverPreview(editForm);
+});
+
+async function encodePlaylistCover(form) {
+  const file = form.elements.cover.files[0];
+  if (!file) return form.elements.removeCover?.checked ? "" : undefined;
+  if (file.size > 12 * 1024 * 1024 || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    throw new Error("Choose a JPG, PNG, or WebP image up to 12 MB.");
+  }
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error("Could not open this image. Choose a different file."); });
+  try {
+    if (bitmap.width * bitmap.height > 40000000) throw new Error("The cover image resolution is too high.");
+    const side = Math.min(bitmap.width, bitmap.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = Math.min(512, side);
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#292435";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", .78).split(",", 2)[1];
+  } finally {
+    bitmap.close();
+  }
 }
 
 el("new-cue").addEventListener("click", () => addManualCue({}));
@@ -1124,6 +1340,9 @@ el("new-youtube-cue").addEventListener("click", () => addManualCue({ youTubeUrl:
 function openPlaylistEditor(list) {
   editingPlaylist = { state: opened, id: list.id };
   editForm.reset();
+  editForm.dataset.savedCover = list.coverVersion == null ? "" : playlistCoverUrl(opened, list);
+  el("edit-remove-cover").hidden = !editForm.dataset.savedCover;
+  showCoverPreview(editForm);
   editForm.elements.name.value = list.name;
   editForm.querySelector("[data-cue-rows]").replaceChildren();
   setFeedback(el("playlist-edit-feedback"), "");
@@ -1138,13 +1357,16 @@ function openPlaylistEditor(list) {
 }
 
 el("edit-new-cue").addEventListener("click", () => {
-  if (!addCueRow({}, editForm)) setFeedback(el("playlist-edit-feedback"), "Listeye en fazla 24 seçim eklenebilir.");
+  if (!addCueRow({}, editForm)) setFeedback(el("playlist-edit-feedback"), "A playlist can have up to 24 entries.");
 });
 el("edit-new-youtube").addEventListener("click", () => {
-  if (!addCueRow({ youTubeUrl: "" }, editForm)) setFeedback(el("playlist-edit-feedback"), "Listeye en fazla 24 seçim eklenebilir.");
+  if (!addCueRow({ youTubeUrl: "" }, editForm)) setFeedback(el("playlist-edit-feedback"), "A playlist can have up to 24 entries.");
 });
 editDialog.addEventListener("close", () => {
   if (openTrackPicker && editDialog.contains(openTrackPicker)) closeTrackPicker();
+  editForm.reset();
+  delete editForm.dataset.savedCover;
+  showCoverPreview(editForm);
   editingPlaylist = undefined;
 });
 el("create-book-playlist").addEventListener("toggle", event => {
@@ -1156,10 +1378,12 @@ editForm.addEventListener("submit", event => {
   if (!target || target.state !== opened) return;
   const payload = playlistPayload(editForm);
   if (!payload.tracks.length) {
-    setFeedback(el("playlist-edit-feedback"), "Listede en az bir seçim bulunmalı.");
+    setFeedback(el("playlist-edit-feedback"), "Add at least one entry to the playlist.");
     return;
   }
-  busy(event.submitter, "Kaydediliyor…", async () => {
+  busy(event.submitter, "Saving…", async () => {
+    payload.cover = await encodePlaylistCover(editForm);
+    if (editingPlaylist !== target || opened !== target.state) return;
     await api("/books/" + target.state.book.id + "/playlists/" + target.id, "PUT", payload);
     await refreshLists(target.state);
     if (target.state !== opened) return;
@@ -1168,7 +1392,7 @@ editForm.addEventListener("submit", event => {
       playPage();
     }
     if (editingPlaylist === target) editDialog.close();
-    setFeedback(el("playlist-feedback"), "Liste güncellendi.");
+    setFeedback(el("playlist-feedback"), "Playlist updated.");
   }, el("playlist-edit-feedback"));
 });
 
@@ -1181,19 +1405,22 @@ listForm.addEventListener("submit", event => {
   const state = opened;
   const payload = playlistPayload(listForm);
   if (!payload.tracks.length) {
-    setFeedback(el("draft-feedback"), "Önce katalogdan bir parça veya YouTube linki ekle.");
+    setFeedback(el("draft-feedback"), "Add a catalog track or a YouTube link first.");
     return;
   }
-  busy(event.submitter, "Kaydediliyor…", async () => {
+  busy(event.submitter, "Saving…", async () => {
+    payload.cover = await encodePlaylistCover(listForm);
+    if (opened !== state) return;
     const { id } = await api("/books/" + state.book.id + "/playlists", "POST", payload);
     await refreshLists(state);
     await selectList(state, id);
     if (opened !== state) return;
     listForm.reset();
+    showCoverPreview(listForm);
     el("cue-rows").replaceChildren();
     updateDraftButton();
     setFeedback(el("analysis-draft-status"), "");
-    setFeedback(el("playlist-feedback"), "Liste kaydedildi ve seçildi.");
+    setFeedback(el("playlist-feedback"), "Playlist saved and selected.");
     el("create-book-playlist").open = false;
   }, el("draft-feedback"));
 });
@@ -1208,13 +1435,42 @@ function recentTracks() {
 analysisForm.addEventListener("submit", event => {
   event.preventDefault();
   const state = opened;
+  if (!state) return;
+  const button = event.submitter ?? el("analysis-quick");
+  const detailed = button.id === "analysis-deep";
   const data = new FormData(analysisForm);
   const payload = { start: Number(data.get("start")), end: Number(data.get("end")), style: data.get("style"), recentTracks: recentTracks() };
-  busy(event.submitter, "Yerelde analiz ediliyor…", async () => {
-    const reading = await api("/books/" + state.book.id + "/analysis", "POST", payload);
-    if (opened !== state) return;
-    showAnalysis(reading.result);
-    if (!analysisReview.open && !library.open && !noteDialog.open && !isFullscreen()) analysisReview.showModal();
+  state.analysisRequest?.abort();
+  const request = state.analysisRequest = new AbortController();
+  const path = "/books/" + state.book.id + "/analysis";
+  const reviewStatus = el("analysis-review-status");
+  const isCurrent = () => opened === state && state.analysisRequest === request;
+  setFeedback(reviewStatus, "");
+  busy(button, detailed ? "Local AI is working…" : "Analyzing…", async () => {
+    try {
+      const { result } = await api(path + "/quick", "POST", payload, false, request.signal);
+      if (!isCurrent()) return;
+      state.analysisResult = result;
+      showAnalysis(result);
+      if (!document.querySelector("dialog[open]") && !isFullscreen()) analysisReview.showModal();
+      if (!detailed || result.engine === "no-text") return;
+
+      setFeedback(reviewStatus, "Quick analysis is ready. Local AI is preparing more details…");
+      const reading = await api(path, "POST", payload, false, request.signal);
+      if (!isCurrent()) return;
+      state.analysisResult = reading.result;
+      showAnalysis(reading.result);
+      setFeedback(reviewStatus, reading.result.engine === "rules"
+        ? modelFeedback(reading.result.modelStatus) + " Showing quick analysis."
+        : "Local AI details are ready.");
+    } catch (error) {
+      if (!request.signal.aborted && isCurrent()) {
+        setFeedback(reviewStatus, detailed ? error.message : "");
+        throw error;
+      }
+    } finally {
+      if (state.analysisRequest === request) state.analysisRequest = undefined;
+    }
   }, el("analysis-feedback"));
 });
 
@@ -1235,15 +1491,15 @@ function stageSceneCue(cue) {
     .some(item => item.page === cue.page && item.trackId === cue.trackId &&
       item.youTubeUrl === cue.youTubeUrl && (item.startSeconds ?? null) === (cue.startSeconds ?? null));
   if (exists) {
-    setFeedback(feedback, "Bu seçim zaten taslakta.");
+    setFeedback(feedback, "This entry is already in the draft.");
     return;
   }
   if (!addCueRow(cue)) {
-    setFeedback(feedback, "Taslağa en fazla 24 seçim eklenebilir.");
+    setFeedback(feedback, "A draft can have up to 24 entries.");
     return;
   }
-  if (!listForm.elements.name.value.trim()) listForm.elements.name.value = "Sahne listesi";
-  setFeedback(feedback, "Sayfa " + cue.page + " taslağa eklendi.");
+  if (!listForm.elements.name.value.trim()) listForm.elements.name.value = "Scene playlist";
+  setFeedback(feedback, "Page " + cue.page + " added to the draft.");
 }
 
 function reviewText(tag, content, className) {
@@ -1253,11 +1509,11 @@ function reviewText(tag, content, className) {
   return element;
 }
 
-function sourcePage(page) {
-  const button = reviewText("button", "Sayfa " + page, "text-button");
+function sourcePage(page, dialog = analysisReview) {
+  const button = reviewText("button", "Page " + page, "text-button");
   button.type = "button";
   button.addEventListener("click", () => {
-    analysisReview.close();
+    dialog.close();
     goToPage(page);
     el("page-number").focus();
   });
@@ -1267,12 +1523,12 @@ function sourcePage(page) {
 function sceneCard(scene) {
   const card = document.createElement("article");
   card.className = "scene-card";
-  const range = scene.start === scene.end ? "Sayfa " + scene.start : "Sayfa " + scene.start + "–" + scene.end;
-  const source = scene.inferredByRules ? "Kurallı sahne" : scene.evidence ? "Yerel AI yorumu" : "";
+  const range = scene.start === scene.end ? "Page " + scene.start : "Page " + scene.start + "–" + scene.end;
+  const source = scene.inferredByRules ? "Rule-based scene" : scene.evidence ? "Local AI interpretation" : "";
   card.append(reviewText("p", [range, scene.mood, scene.energy, source].filter(Boolean).join(" · "), "scene-meta"),
     reviewText("h4", scene.title));
   if (scene.description !== scene.evidence) card.append(reviewText("p", scene.description));
-  const cueLabel = reviewText("p", "Müzik başlangıcı ", "scene-cue-page");
+  const cueLabel = reviewText("p", "Music starts on ", "scene-cue-page");
   cueLabel.append(sourcePage(scene.cuePage));
   card.append(cueLabel);
   if (scene.cueReason) card.append(reviewText("p", scene.cueReason));
@@ -1280,8 +1536,6 @@ function sceneCard(scene) {
 
   const options = document.createElement("ul");
   options.className = "scene-options";
-  const feedback = reviewText("p", "", "library-status");
-  feedback.setAttribute("role", "status");
   for (const [index, option] of scene.options.entries()) {
     const track = opened.tracks.get(option.trackId);
     if (!track) continue;
@@ -1289,7 +1543,7 @@ function sceneCard(scene) {
     const credit = document.createElement("div");
     credit.append(reviewText("strong", track.title),
       reviewText("p", track.artist + " · " + option.reason, "scene-meta"));
-    const source = reviewText("a", "Kaynak", "pdf-link");
+    const source = reviewText("a", "Source", "pdf-link");
     source.href = track.sourceUrl;
     const license = reviewText("a", track.license, "pdf-link");
     license.href = track.licenseUrl;
@@ -1300,23 +1554,25 @@ function sceneCard(scene) {
     const attributions = document.createElement("div");
     attributions.className = "scene-credits";
     attributions.append(source, license);
-    credit.append(attributions);
-    const add = reviewText("button", "Taslağa ekle", "page-button");
+    const feedback = reviewText("p", "", "library-status");
+    feedback.setAttribute("role", "status");
+    credit.append(attributions, feedback);
+    const add = reviewText("button", "Add to draft", "page-button");
     add.type = "button";
-    add.setAttribute("aria-label", track.title + " parçasını taslağa ekle");
+    add.setAttribute("aria-label", track.title + ": add to draft");
     add.addEventListener("click", () => stageSceneCue({ page: option.page, trackId: option.trackId }));
     if (option.exact) {
-      const mention = reviewText("p", "Metinde geçiyor ", "scene-exact");
+      const mention = reviewText("p", "Mentioned in the text ", "scene-exact");
       mention.append(sourcePage(option.page));
       credit.prepend(mention);
-    } else if (index === 0) credit.prepend(reviewText("p", "İlk öneri", "scene-exact"));
+    } else if (index === 0) credit.prepend(reviewText("p", "Top suggestion", "scene-exact"));
     const actions = document.createElement("div");
     actions.className = "scene-option-actions";
     actions.append(trackPreviewButton(track, row, feedback, "page-button scene-preview"), add);
     row.append(credit, actions);
     options.append(row);
   }
-  card.append(options, feedback, sceneYouTubeForm(scene.cuePage));
+  card.append(options, sceneYouTubeForm(scene.cuePage));
   return card;
 }
 
@@ -1331,22 +1587,22 @@ function sceneYouTubeForm(page) {
   url.required = true;
   url.maxLength = 1000;
   url.placeholder = "https://youtu.be/…";
-  const urlLabel = reviewText("label", "YouTube linki");
+  const urlLabel = reviewText("label", "YouTube link");
   urlLabel.append(url);
   const seconds = document.createElement("input");
   seconds.type = "number";
   seconds.min = 0;
   seconds.max = 86400;
-  const timeLabel = reviewText("label", "Başlangıç saniyesi (isteğe bağlı)");
+  const timeLabel = reviewText("label", "Start time in seconds (optional)");
   timeLabel.append(seconds);
-  const add = reviewText("button", "Linki taslağa ekle", "page-button");
+  const add = reviewText("button", "Add link to draft", "page-button");
   add.type = "submit";
   form.append(urlLabel, timeLabel, add);
   form.addEventListener("submit", event => {
     event.preventDefault();
     stageSceneCue({ page, youTubeUrl: url.value.trim(), startSeconds: seconds.value ? seconds.valueAsNumber : null });
   });
-  details.append(reviewText("summary", "YouTube linki ekle"), form);
+  details.append(reviewText("summary", "Add YouTube link"), form);
   return details;
 }
 
@@ -1354,10 +1610,10 @@ function showAnalysis(result) {
   const container = el("analysis-result");
   if (trackPreview && container.contains(trackPreview.button)) stopTrackPreview();
   container.replaceChildren();
-  const range = result.startPage == null ? "" : "Sayfa " + result.startPage +
+  const range = result.startPage == null ? "" : "Page " + result.startPage +
     (result.endPage === result.startPage ? "" : "–" + result.endPage) + " · ";
   container.append(reviewText("p", range + [result.mood, origins[result.engine]].filter(Boolean).join(" · "), "scene-meta"),
-    reviewText("h3", "Bölüm özeti"));
+    reviewText("h3", "Chapter summary"));
   if (result.summaryFromModel || !result.sourcePassages?.length) {
     container.append(reviewText("p", result.summary, "scene-summary"));
   }
@@ -1372,9 +1628,9 @@ function showAnalysis(result) {
     if (result.summaryFromModel) {
       const details = document.createElement("details");
       details.className = "analysis-sources";
-      details.append(reviewText("summary", "Kaynak sayfalar"), passages);
+      details.append(reviewText("summary", "Source pages"), passages);
       container.append(details);
-    } else container.append(reviewText("p", "Sayfa metinlerinden derlenen özet", "scene-meta"), passages);
+    } else container.append(reviewText("p", "Summary excerpts from the selected pages", "scene-meta"), passages);
   }
   if (result.highlights?.length) {
     const highlights = document.createElement("ol");
@@ -1385,13 +1641,13 @@ function showAnalysis(result) {
       if (highlight.evidence) item.append(reviewText("blockquote", highlight.evidence));
       highlights.append(item);
     }
-    container.append(reviewText("h3", "Önemli anlar"), highlights);
+    container.append(reviewText("h3", "Highlights"), highlights);
   }
   if (result.scenes?.length) {
     const scenes = document.createElement("div");
     scenes.className = "scene-grid";
     for (const scene of result.scenes) scenes.append(sceneCard(scene));
-    container.append(reviewText("h3", "Sahneler ve müzik"), scenes);
+    container.append(reviewText("h3", "Scenes and music"), scenes);
   }
   if (result.questions?.length) {
     const questions = document.createElement("ul");
@@ -1400,7 +1656,7 @@ function showAnalysis(result) {
       item.textContent = question;
       questions.append(item);
     }
-    container.append(reviewText("h3", "Tekrar soruları"), questions);
+    container.append(reviewText("h3", "Review questions"), questions);
   }
   if (result.missing?.length) {
     const missing = document.createElement("ul");
@@ -1409,7 +1665,11 @@ function showAnalysis(result) {
       item.append(sourcePage(mention.page), document.createTextNode(" · " + mention.title));
       missing.append(item);
     }
-    container.append(reviewText("h3", "Katalogda bulunmayan atıflar"), missing);
+    container.append(reviewText("h3", "Track mentions outside the catalog"), missing);
   }
   el("analysis-review-open").hidden = false;
 }
+
+const readingRoom = createRoomController({ api, busy, openLibrary, openReader: () => navigate("/"), openBook, goToPage,
+  currentBook: () => opened });
+showScreen();

@@ -1,36 +1,37 @@
-import { createPlayer, tracks } from "./sound.js";
+import { createPlayer, tracks } from "./sound.js?v=2";
+import { stopPageTurn, turnPage } from "./page-turn.js";
 
 const books = {
   manga: {
-    type: "Örnek manga",
-    title: "Geceye Kalan",
-    chapter: "Şehir Uyandı",
-    description: "Editler sahnesi geldiğinde çalar.",
+    type: "Sample manga",
+    title: "Left to the Night",
+    chapter: "The City Awoke",
+    description: "Tracks play when you reach their scenes.",
     pages: [
-      "Yağmurda uzanan şehri ve çatıdaki kuryeyi gösteren manga sayfası.",
-      "Rüzgârda saçları savrulan kuryenin yakın planı.",
-      "Kurye, çatıdan uzaktaki saat kulesine bakıyor."
+      "A manga page showing a city in the rain and a courier on a rooftop.",
+      "A close-up of the courier with hair blowing in the wind.",
+      "The courier looks at a distant clock tower from the roof."
     ],
     lists: [
-      { id: "midnight", name: "Gece Yarısı Editi", author: "Sayfa Sesi", art: "rain", featured: true, cues: { 2: "rain" } },
-      { id: "rooftop", name: "Çatılar Arasında", author: "mira.reads", art: "roof", featured: true, community: true, cues: { 3: "roof" } },
-      { id: "city", name: "Yağmurun Ritmi", author: "berk.okur", art: "paper", community: true, cues: { 2: "roof", 3: "rain" } }
+      { id: "midnight", name: "Midnight Edit", author: "Sayfa Sesi", art: "rain", featured: true, cues: { 2: "rain" } },
+      { id: "rooftop", name: "Between Rooftops", author: "mira.reads", art: "roof", featured: true, community: true, cues: { 3: "roof" } },
+      { id: "city", name: "Rhythm of the Rain", author: "berk.okur", art: "paper", community: true, cues: { 2: "roof", 3: "rain" } }
     ]
   },
   novel: {
-    type: "Örnek roman",
-    title: "Kıyıdaki Ev",
-    chapter: "Dönüş",
-    description: "Seçtiğin liste, bölüm boyunca çalar.",
+    type: "Sample novel",
+    title: "The House on the Shore",
+    chapter: "The Return",
+    description: "Your playlist plays throughout the chapter.",
     pages: [
-      "Tren kıyıya vardığında hava çoktan kararmıştı. Defne, istasyonun önünde bir an durup denizi dinledi. Dalgaların sesini hatırlıyordu, ama burada rüzgârın insanı nasıl susturduğunu unutmuştu.\n\nYokuşun başındaki evin mutfağında ışık yanıyordu. Elindeki anahtara baktı. Ev on yıldır boş olmalıydı.",
-      "Kapının önündeki saksının içine yağmur dolmuştu. Defne anahtarı çevirdiğinde içeriden hafif bir piyano sesi geldi. Ezgiyi hemen tanıdı. Babası, sabahları demliğin altını yakarken aynı dört notayı çalardı.\n\nİçeri girdi. Salon karanlıktı. Piyano kapağı kapalıydı.",
-      "Mutfak masasının üzerine bir zarf bırakılmıştı. Üzerinde, babasının alışveriş listelerinden tanıdığı eğik yazıyla kendi adı vardı. Sandalyeyi çekip oturdu.\n\nZarfı açmadan önce pencereyi araladı. Dalgaların sesi eve doldu ve piyano sustu."
+      "It was already dark by the time the train reached the coast. Defne stopped outside the station to listen to the sea. She remembered the sound of the waves, but had forgotten how the wind here could leave a person speechless.\n\nA light was on in the kitchen of the house at the top of the hill. She looked at the key in her hand. The house should have been empty for ten years.",
+      "The flowerpot by the door had filled with rain. When Defne turned the key, she heard a faint piano melody from inside. She recognized it at once. Her father used to play those same four notes while putting the kettle on in the morning.\n\nShe went inside. The living room was dark. The piano lid was shut.",
+      "Someone had left an envelope on the kitchen table. Her name was on it in the slanted handwriting she knew from her father's shopping lists. She pulled out a chair and sat down.\n\nBefore opening the envelope, she cracked the window. The sound of the waves filled the house and the piano fell silent."
     ],
     lists: [
-      { id: "piano-list", name: "Gece Piyanosu", author: "Sayfa Sesi", art: "piano", featured: true, tracks: ["piano", "strings"] },
-      { id: "strings-list", name: "Gotik Yaylılar", author: "mira.reads", art: "strings", featured: true, community: true, tracks: ["strings", "piano"] },
-      { id: "letter-list", name: "Son Mektup", author: "berk.okur", art: "paper", community: true, tracks: ["piano"] }
+      { id: "piano-list", name: "Night Piano", author: "Sayfa Sesi", art: "piano", featured: true, tracks: ["piano", "strings"] },
+      { id: "strings-list", name: "Gothic Strings", author: "mira.reads", art: "strings", featured: true, community: true, tracks: ["strings", "piano"] },
+      { id: "letter-list", name: "The Last Letter", author: "berk.okur", art: "paper", community: true, tracks: ["piano"] }
     ]
   }
 };
@@ -91,7 +92,7 @@ function renderPage() {
     byId("novel-text").textContent = book.pages[page - 1];
   }
 
-  byId("page-status").textContent = "Sayfa " + page + " / " + book.pages.length;
+  byId("page-status").textContent = "Page " + page + " / " + book.pages.length;
   byId("previous-page").disabled = page === 1;
   byId("next-page").disabled = page === book.pages.length;
 
@@ -104,7 +105,7 @@ function renderPage() {
     book.pages.forEach((_, index) => {
       const dot = document.createElement("button");
       dot.type = "button";
-      dot.setAttribute("aria-label", "Sayfa " + (index + 1));
+      dot.setAttribute("aria-label", "Page " + (index + 1));
       dot.addEventListener("click", () => goToPage(index + 1));
       pageDots.append(dot);
     });
@@ -117,6 +118,10 @@ function renderPage() {
 
 function goToPage(page) {
   if (page < 1 || page > books[mode].pages.length || page === pageNumbers[mode]) return;
+  const stage = byId("reader-stage");
+  const direction = page - pageNumbers[mode];
+  if (Math.abs(direction) === 1) turnPage(stage, byId(mode === "manga" ? "manga-page" : "novel-page"), direction);
+  else stopPageTurn(stage);
   pageNumbers[mode] = page;
   renderPage();
   if (mode === "manga") playReadingMusic();
@@ -124,17 +129,17 @@ function goToPage(page) {
 
 function renderSound() {
   byId("toggle-sound").setAttribute("aria-checked", String(soundEnabled));
-  let status = "Ses kapalı";
+  let status = "Sound off";
   if (soundEnabled) {
-    status = currentTrack ? "Müzik çalıyor" : "Ses açık";
+    status = currentTrack ? "Music playing" : "Sound on";
   }
   byId("sound-status").textContent = status;
 
   const track = currentTrack ?? lastTrack;
   byId("track-disclosure").hidden = !track;
-  byId("track-button").textContent = currentTrack ? "Ne çalıyor?" : "Son çalan";
+  byId("track-button").textContent = currentTrack ? "Now playing" : "Last played";
   byId("track-title").textContent = track?.title ?? "";
-  byId("track-credit").textContent = track ? "Demo ses · Düzenleyen " + track.author : "";
+  byId("track-credit").textContent = track ? "Demo audio · Arranged by " + track.author : "";
 }
 
 function closeTrackDetails() {
@@ -216,7 +221,7 @@ function selectList(list) {
   if (list.id === activeLists[mode]) return;
   activeLists[mode] = list.id;
   updatePlaylistSelection();
-  byId("playlist-status").textContent = list.name + " etkin.";
+  byId("playlist-status").textContent = list.name + " selected.";
   stopMusic();
   playReadingMusic();
 }
@@ -278,11 +283,11 @@ byId("toggle-sound").addEventListener("click", async event => {
     soundEnabled = await player.enable();
     renderSound();
     if (soundEnabled) playReadingMusic();
-    else byId("sound-status").textContent = "Ses başlatılamadı";
+    else byId("sound-status").textContent = "Could not start audio";
   } catch {
     soundEnabled = false;
     stopMusic();
-    byId("sound-status").textContent = "Ses başlatılamadı";
+    byId("sound-status").textContent = "Could not start audio";
   } finally {
     control.disabled = false;
   }
@@ -314,17 +319,17 @@ form.addEventListener("submit", event => {
   const trackIds = data.getAll("track");
 
   if (!name) {
-    nameInput.setCustomValidity("Listeye bir ad ver.");
+    nameInput.setCustomValidity("Give the playlist a name.");
     nameInput.reportValidity();
     return;
   }
   if (!trackIds.length) {
-    trackInputs[0].setCustomValidity("En az bir parça seç.");
+    trackInputs[0].setCustomValidity("Select at least one track.");
     trackInputs[0].reportValidity();
     return;
   }
 
-  const list = { id: "mine-" + crypto.randomUUID(), name, author: "Kişisel liste", art: "piano", tracks: trackIds };
+  const list = { id: "mine-" + crypto.randomUUID(), name, author: "Personal playlist", art: "piano", tracks: trackIds };
   personalLists.push(list);
   let saved = true;
   try {
@@ -338,12 +343,13 @@ form.addEventListener("submit", event => {
   renderLists();
   selectList(list);
   byId("my-lists").lastElementChild.focus();
-  if (!saved) byId("playlist-status").textContent = "Liste bu oturum için oluşturuldu.";
+  if (!saved) byId("playlist-status").textContent = "Playlist created for this session.";
 });
 
 renderBook();
 
 document.addEventListener("library:open", () => {
+  stopPageTurn(byId("reader-stage"));
   soundEnabled = false;
   stopMusic();
 });

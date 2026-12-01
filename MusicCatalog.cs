@@ -7,37 +7,39 @@ static partial class MusicCatalog
     private const string PublicDomain = "https://creativecommons.org/publicdomain/mark/1.0/";
     private const string Attribution3 = "https://creativecommons.org/licenses/by/3.0/";
     private const string Attribution4 = "https://creativecommons.org/licenses/by/4.0/";
-    private const string Incompetech = "https://www.incompetech.com/music/royalty-free/";
+    private const string ArchiveId = "incompetech-all-the-music-2020";
+    private const string ArchiveDownload = "https://archive.org/download/" + ArchiveId + "/";
+    private const string ArchiveSource = "https://archive.org/details/" + ArchiveId;
 
     public static IReadOnlyList<MusicTrack> All { get; } =
     [
         Commons("gymnopedie", "Gymnopédie No. 1", "Erik Satie · Kevin MacLeod", "Gymnopedie_No._1_(ISRC_USUAN1100787).mp3",
-            "CC BY 3.0", Attribution3, "piano", "Solo piyano", "low", ["calm", "melancholy"]),
+            "CC BY 3.0", Attribution3, "piano", "Solo piano", "low", ["calm", "melancholy"]),
         Commons("clair", "Clair de lune", "Claude Debussy", "Clair_de_Lune_by_Claude_Debussy_(1905,_piano_solo).opus",
-            "Kamu malı", PublicDomain, "piano", "Solo piyano", "low", ["melancholy", "calm"]),
+            "Public domain", PublicDomain, "piano", "Solo piano", "low", ["melancholy", "calm"]),
         Commons("moonlight", "Moonlight Sonata", "Ludwig van Beethoven · Schwarzer Stern", "Sonate_Clair_de_lune.ogg",
-            "Kamu malı", PublicDomain, "piano", "Solo piyano", "low", ["tense", "melancholy", "mystery"]),
+            "Public domain", PublicDomain, "piano", "Solo piano", "low", ["tense", "melancholy", "mystery"]),
         Commons("gnossienne", "Gnossienne No. 1", "Erik Satie · La Pianista", "Satie_-_Gnossienne_1.ogg",
-            "CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/", "piano", "Solo piyano", "low", ["mystery", "melancholy"],
+            "CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/", "piano", "Solo piano", "low", ["mystery", "melancholy"],
             "https://upload.wikimedia.org/wikipedia/commons/transcoded/9/91/Satie_-_Gnossienne_1.ogg/Satie_-_Gnossienne_1.ogg.mp3"),
         Commons("chopin-nocturne", "Nocturne Op. 9 No. 2", "Frédéric Chopin · Musopen", "Nocturne_Op._9_no._2_in_E_flat_major.mp3",
-            "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/", "piano", "Solo piyano", "low", ["melancholy", "calm"],
+            "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/", "piano", "Solo piano", "low", ["melancholy", "calm"],
             "https://archive.org/download/musopen-chopin/Nocturne%20Op.%209%20no.%202%20in%20E%20flat%20major.mp3"),
         Commons("bach-prelude", "Prelude in C Major (BWV 846)", "J. S. Bach · Kevin MacLeod", "Kevin_MacLeod_-_J_S_Bach_Prelude_in_C_-_BWV_846.ogg",
-            "CC BY 3.0", Attribution3, "piano", "Solo piyano", "low", ["calm", "hopeful"],
-            Incompetech + "mp3-royaltyfree/Prelude%20in%20C%20-%20BWV%20846.mp3"),
-        MacLeod("bliss", "Almost Bliss", "USUAN1900015", "guitar", "Gitar ve vurmalılar", "low", ["calm", "hopeful"]),
-        MacLeod("enchanted", "Enchanted Journey", "USUAN1100799", "harp", "Solo arp", "low", ["hopeful", "calm", "mystery"]),
-        MacLeod("air-prelude", "Air Prelude", "USUAN1100337", "wind", "Flüt ve synth", "low", ["mystery", "calm"]),
-        MacLeod("dreamy", "Dreamy Flashback", "USUAN1100532", "piano", "Piyano dokusu", "low", ["melancholy", "calm"]),
-        MacLeod("evening-harp", "Evening Fall (Harp)", "USUAN1100236", "harp", "Arp", "low", ["melancholy", "calm", "mystery"], "Evening Fall - Harp"),
-        MacLeod("eternal-hope", "Eternal Hope", "USUAN1100238", "strings", "Piyano ve yaylılar", "medium", ["hopeful", "calm"]),
-        MacLeod("darkest-child", "Darkest Child", "USUAN1100783", "strings", "Çello, kontrbas ve arp", "medium", ["tense", "mystery"]),
-        MacLeod("lightless-dawn", "Lightless Dawn", "USUAN1100655", "ambient", "Karanlık ambiyans", "low", ["tense", "mystery"]),
-        MacLeod("long-note", "Long Note Two", "USUAN1100420", "ambient", "Sürekli ses dokusu", "low", ["mystery", "tense"]),
-        MacLeod("eastern-thought", "Eastern Thought", "USUAN1100682", "percussion", "Vurmalılar ve dokulu eşlik", "medium", ["mystery", "action"]),
-        MacLeod("exotic-battle", "Exotic Battle", "USUAN1100451", "percussion", "Ritmik vurmalılar", "high", ["action", "tense"]),
-        MacLeod("mountain-king", "Hall of the Mountain King", "USUAN1200072", "orchestra", "Orkestra ve giderek yükselen ritim", "high", ["action", "tense"])
+            "CC BY 3.0", Attribution3, "piano", "Solo piano", "low", ["calm", "hopeful"],
+            ArchiveTrack("B/Classical", "Prelude in C - BWV 846")),
+        MacLeod("bliss", "Almost Bliss", "A/Contemporary", "guitar", "Guitar and percussion", "low", ["calm", "hopeful"]),
+        MacLeod("enchanted", "Enchanted Journey", "D/Everything Else", "harp", "Solo harp", "low", ["hopeful", "calm", "mystery"]),
+        MacLeod("air-prelude", "Air Prelude", "B/Classical", "wind", "Flute and synth", "low", ["mystery", "calm"]),
+        MacLeod("dreamy", "Dreamy Flashback", "F/Soundtrack", "piano", "Piano texture", "low", ["melancholy", "calm"]),
+        MacLeod("evening-harp", "Evening Fall (Harp)", "E/New Age", "harp", "Harp", "low", ["melancholy", "calm", "mystery"], "Evening Fall - Harp"),
+        MacLeod("eternal-hope", "Eternal Hope", "D/Everything Else", "strings", "Piano and strings", "medium", ["hopeful", "calm"]),
+        MacLeod("darkest-child", "Darkest Child", "D/Everything Else", "strings", "Cello, double bass, and harp", "medium", ["tense", "mystery"]),
+        MacLeod("lightless-dawn", "Lightless Dawn", "B/Ambient", "ambient", "Dark ambient", "low", ["tense", "mystery"]),
+        MacLeod("long-note", "Long Note Two", "F/Soundtrack", "ambient", "Sustained sound texture", "low", ["mystery", "tense"]),
+        MacLeod("eastern-thought", "Eastern Thought", "C/World", "percussion", "Percussion with layered accompaniment", "medium", ["mystery", "action"]),
+        MacLeod("exotic-battle", "Exotic Battle", "F/Soundtrack", "percussion", "Rhythmic percussion", "high", ["action", "tense"]),
+        MacLeod("mountain-king", "Hall of the Mountain King", "B/Classical", "orchestra", "Orchestra with a rising rhythm", "high", ["action", "tense"])
     ];
 
     private static MusicTrack Commons(string id, string title, string artist, string file, string license, string licenseUrl,
@@ -52,10 +54,14 @@ static partial class MusicCatalog
             instrument, instrumentLabel, energy, moods);
     }
 
-    private static MusicTrack MacLeod(string id, string title, string isrc, string instrument, string instrumentLabel,
+    private static MusicTrack MacLeod(string id, string title, string directory, string instrument, string instrumentLabel,
         string energy, string[] moods, string? file = null) =>
-        new(id, title, "Kevin MacLeod", Incompetech + "mp3-royaltyfree/" + Uri.EscapeDataString(file ?? title) + ".mp3",
-            Incompetech + "index.html?isrc=" + isrc, "CC BY 4.0", Attribution4, instrument, instrumentLabel, energy, moods, true);
+        new(id, title, "Kevin MacLeod · Incompetech", ArchiveTrack(directory, file ?? title), ArchiveSource,
+            "CC BY 4.0", Attribution4, instrument, instrumentLabel, energy, moods, true);
+
+    private static string ArchiveTrack(string directory, string file) => ArchiveDownload +
+        Uri.EscapeDataString($"Incompetech - All the Music - 2020 {directory[0]} 180122.mp3.zip") + "/" +
+        Uri.EscapeDataString($"{directory}/{file}.mp3");
 
     private static readonly (string Id, string[] Names)[] AlternateTitles =
     [
@@ -124,7 +130,7 @@ static partial class MusicCatalog
 
     public static string EnergyLabel(string energy) => energy switch
     {
-        "high" => "Yüksek enerji", "medium" => "Orta enerji", _ => "Düşük enerji"
+        "high" => "High energy", "medium" => "Medium energy", _ => "Low energy"
     };
 
     public static string? PreferredInstrument(string style)

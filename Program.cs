@@ -10,6 +10,7 @@ SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_e_sqlite3());
 var builder = WebApplication.CreateBuilder(args);
 var databasePath = builder.Configuration["Books:Database"] ?? Path.Combine(builder.Environment.ContentRootPath, "App_Data", "sayfa-sesi.db");
 builder.Services.AddSingleton(new BookStore(databasePath));
+builder.Services.AddSingleton<ReadingRooms>();
 builder.Services.AddSingleton<IPasswordHasher<string>, PasswordHasher<string>>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
 {
@@ -32,8 +33,15 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("account", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 15, Window = TimeSpan.FromMinutes(1) }));
-    options.AddPolicy("analysis", _ => RateLimitPartition.GetConcurrencyLimiter(
-        "local-model", _ => new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 0 }));
+    options.AddPolicy("analysis-quick", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("book-questions", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("room-invite", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy("youtube-metadata", context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 36, Window = TimeSpan.FromMinutes(1) }));
@@ -44,11 +52,14 @@ builder.Services.AddHttpClient<YouTubeMetadata>(client =>
     client.Timeout = TimeSpan.FromSeconds(5);
     client.MaxResponseContentBufferSize = 32768;
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-builder.Services.AddHttpClient<BookAnalysis>(client =>
+builder.Services.AddSingleton<LocalBookModel>();
+builder.Services.AddTransient<BookAnalysis>();
+builder.Services.AddTransient<BookAnswers>();
+builder.Services.AddHttpClient(LocalBookModel.ClientName, client =>
 {
     client.BaseAddress = new Uri("http://127.0.0.1:11434");
-    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("Books:AnalysisTimeoutSeconds", 165), 15, 300));
-});
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("Books:AnalysisTimeoutSeconds", 45), 15, 300));
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
 
 var app = builder.Build();
 app.UseDefaultFiles();
@@ -74,5 +85,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.MapBookEndpoints();
+app.MapRoomEndpoints();
+app.MapFallbackToFile("/kitapligim", "index.html");
 app.Run();
 
